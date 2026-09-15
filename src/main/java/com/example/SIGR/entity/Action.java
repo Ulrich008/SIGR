@@ -71,6 +71,12 @@ public class Action extends Auditable {
     @JoinColumn(name = "matricule_responsable", referencedColumnName = "matricule_agent", nullable = false)
     private Agent responsable;
 
+    /**
+     * Coût estimatif de l'action de mitigation
+     */
+    @Column(name = "cout_estimatif")
+    private Double coutEstimatif;
+
     // ===================== GETTERS / SETTERS =====================
 
     public String getId() {
@@ -180,6 +186,15 @@ public class Action extends Auditable {
 
     public Action setResponsable(Agent responsable) {
         this.responsable = responsable;
+        return this;
+    }
+
+    public Double getCoutEstimatif() {
+        return coutEstimatif;
+    }
+
+    public Action setCoutEstimatif(Double coutEstimatif) {
+        this.coutEstimatif = coutEstimatif;
         return this;
     }
 }

@@ -37,7 +37,7 @@ public class ActionRequest {
     @NotBlank(message = "Le matricule du responsable est obligatoire")
     private String matriculeResponsable;
 
-
+    private Double coutEstimatif;
 
     public List<String> getLibelles() {
         return libelles;
@@ -108,6 +108,15 @@ public class ActionRequest {
 
     public ActionRequest setMatriculeResponsable(String matriculeResponsable) {
         this.matriculeResponsable = matriculeResponsable;
+        return this;
+    }
+
+    public Double getCoutEstimatif() {
+        return coutEstimatif;
+    }
+
+    public ActionRequest setCoutEstimatif(Double coutEstimatif) {
+        this.coutEstimatif = coutEstimatif;
         return this;
     }
 }

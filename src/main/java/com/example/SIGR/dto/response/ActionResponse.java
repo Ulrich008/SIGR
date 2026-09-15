@@ -23,6 +23,7 @@ public class ActionResponse {
 
     private String matriculeResponsable;
     private String nomResponsable;
+    private Double coutEstimatif;
 
     public ActionResponse(
             String code,
@@ -34,7 +35,8 @@ public class ActionResponse {
             String codeRisque,
             String bonnePratique,
             String matriculeResponsable,
-            String nomResponsable
+            String nomResponsable,
+            Double coutEstimatif
     ) {
         this.code = code;
         this.libelles = libelles;
@@ -46,6 +48,7 @@ public class ActionResponse {
         this.bonnePratique = bonnePratique;
         this.matriculeResponsable = matriculeResponsable;
         this.nomResponsable = nomResponsable;
+        this.coutEstimatif = coutEstimatif;
     }
 
     // ================= GETTERS =================
@@ -88,5 +91,9 @@ public class ActionResponse {
 
     public String getNomResponsable() {
         return nomResponsable;
+    }
+
+    public Double getCoutEstimatif() {
+        return coutEstimatif;
     }
 }

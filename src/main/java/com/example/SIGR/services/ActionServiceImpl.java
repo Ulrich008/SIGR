@@ -69,7 +69,8 @@ public class ActionServiceImpl implements ActionService {
                 .setDateFin(request.getDateFin())
                 .setStatut(request.getStatut())
                 .setPlanMitigation(plan)
-                .setResponsable(responsable);
+                .setResponsable(responsable)
+                .setCoutEstimatif(request.getCoutEstimatif());
 
         Action saved = actionRepository.save(action);
         planMitigationService.recalculerStatut(plan.getCode());
@@ -125,7 +126,8 @@ public class ActionServiceImpl implements ActionService {
                 .setDateFin(request.getDateFin())
                 .setStatut(request.getStatut())
                 .setPlanMitigation(plan)
-                .setResponsable(responsable);
+                .setResponsable(responsable)
+                .setCoutEstimatif(request.getCoutEstimatif());
 
         Action saved = actionRepository.save(action);
 
@@ -168,7 +170,8 @@ public class ActionServiceImpl implements ActionService {
                 action.getCodeRisque(),
                 action.getBonnePratique(),
                 action.getResponsable().getMatricule(),
-                action.getResponsable().getNom()
+                action.getResponsable().getNom(),
+                action.getCoutEstimatif()
         );
     }
 }
