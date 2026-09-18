@@ -11,6 +11,8 @@ public interface MinistereService {
 
     MinistereResponse getById(String id);
 
+    com.example.SIGR.entity.Ministere getMinistereEntityById(String id);
+
     List<MinistereResponse> getAll();
 
     MinistereResponse update(String id, MinistereRequest request);

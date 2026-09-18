@@ -20,6 +20,11 @@ public interface AgentService {
     AgentResponse getByMatricule(String matricule);
 
     /**
+     * Recherche d'une entité Agent par matricule (pour vérifications internes)
+     */
+    com.example.SIGR.entity.Agent getAgentEntityByMatricule(String matricule);
+
+    /**
      * Profil de l'agent actuellement connecté. Contrairement à
      * getByMatricule, ignore le filtre par ministère : un agent doit
      * toujours pouvoir se retrouver lui-même.

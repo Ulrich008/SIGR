@@ -450,6 +450,18 @@ public class AgentController {
             );
         }
 
+        // Si l'utilisateur a le profil ADMIN_DELEGUE, vérifier qu'il ne modifie pas les données créées par SUPER_ADMIN
+        if (com.example.SIGR.security.SecurityUtils.isAdminDelegue()) {
+            com.example.SIGR.entity.Agent existingAgent = agentService.getAgentEntityByMatricule(matricule);
+            if (existingAgent != null && existingAgent.getCreatedBy() != null) {
+                if (com.example.SIGR.security.SecurityUtils.isCreatedBySuperAdmin(existingAgent.getCreatedBy())) {
+                    throw new RuntimeException(
+                            "En tant qu'ADMIN_DELEGUE, vous ne pouvez pas modifier les données créées par le SUPER_ADMIN"
+                    );
+                }
+            }
+        }
+
         return ResponseEntity.ok(
                 agentService.update(
                         matricule,
@@ -562,6 +574,18 @@ public class AgentController {
             throw new RuntimeException(
                     "Vous ne pouvez pas supprimer votre propre compte"
             );
+        }
+
+        // Si l'utilisateur a le profil ADMIN_DELEGUE, vérifier qu'il ne supprime pas les données créées par SUPER_ADMIN
+        if (com.example.SIGR.security.SecurityUtils.isAdminDelegue()) {
+            com.example.SIGR.entity.Agent existingAgent = agentService.getAgentEntityByMatricule(matricule);
+            if (existingAgent != null && existingAgent.getCreatedBy() != null) {
+                if (com.example.SIGR.security.SecurityUtils.isCreatedBySuperAdmin(existingAgent.getCreatedBy())) {
+                    throw new RuntimeException(
+                            "En tant qu'ADMIN_DELEGUE, vous ne pouvez pas supprimer les données créées par le SUPER_ADMIN"
+                    );
+                }
+            }
         }
 
         agentService.delete(matricule);

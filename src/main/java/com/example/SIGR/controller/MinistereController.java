@@ -156,6 +156,18 @@ public class MinistereController {
             @Valid @RequestBody MinistereRequest request
     ) {
 
+        // Si l'utilisateur a le profil ADMIN_DELEGUE, vérifier qu'il ne modifie pas les données créées par SUPER_ADMIN
+        if (com.example.SIGR.security.SecurityUtils.isAdminDelegue()) {
+            com.example.SIGR.entity.Ministere existingMinistere = ministereService.getMinistereEntityById(id);
+            if (existingMinistere != null && existingMinistere.getCreatedBy() != null) {
+                if (com.example.SIGR.security.SecurityUtils.isCreatedBySuperAdmin(existingMinistere.getCreatedBy())) {
+                    throw new RuntimeException(
+                            "En tant qu'ADMIN_DELEGUE, vous ne pouvez pas modifier les données créées par le SUPER_ADMIN"
+                    );
+                }
+            }
+        }
+
         return ResponseEntity.ok(
                 ministereService.update(id, request)
         );
@@ -174,6 +186,18 @@ public class MinistereController {
     public ResponseEntity<Void> delete(
             @PathVariable String id
     ) {
+
+        // Si l'utilisateur a le profil ADMIN_DELEGUE, vérifier qu'il ne supprime pas les données créées par SUPER_ADMIN
+        if (com.example.SIGR.security.SecurityUtils.isAdminDelegue()) {
+            com.example.SIGR.entity.Ministere existingMinistere = ministereService.getMinistereEntityById(id);
+            if (existingMinistere != null && existingMinistere.getCreatedBy() != null) {
+                if (com.example.SIGR.security.SecurityUtils.isCreatedBySuperAdmin(existingMinistere.getCreatedBy())) {
+                    throw new RuntimeException(
+                            "En tant qu'ADMIN_DELEGUE, vous ne pouvez pas supprimer les données créées par le SUPER_ADMIN"
+                    );
+                }
+            }
+        }
 
         ministereService.delete(id);
 

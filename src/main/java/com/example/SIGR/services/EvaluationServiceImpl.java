@@ -455,16 +455,16 @@ public class EvaluationServiceImpl implements EvaluationService {
         return switch (rangPriorite) {
 
             case 1 ->
-                    "1-Zone d’audit et de traitement des risques prioritaires "
-                            + "(Actions de remédiation immédiates)";
+                    "1-Maîtrisé - Zone d'observation "
+                            + "(Actions non nécessaires - Réévaluation périodique)";
 
             case 2 ->
-                    "2- Zone d’amélioration "
+                    "2-Tolérable - Zone d'amélioration "
                             + "(Actions de remédiation à moyen terme)";
 
             case 3 ->
-                    "3 -Zone d’observation "
-                            + "(Actions non nécessaires - Réévaluation périodique)";
+                    "3-Critique - Zone d'audit et de traitement des risques prioritaires "
+                            + "(Actions de remédiation immédiates)";
 
             default ->
                     "1 - Zone d’observation "

@@ -94,4 +94,67 @@ public class SecurityUtils {
 
         return staticAgentRepository.findCodeUniteByMatricule(matricule);
     }
+
+    /**
+     * Code du profil de l'utilisateur courant
+     */
+    public static String getCurrentProfilCode() {
+        String matricule = getCurrentUser();
+        if (matricule == null) {
+            return null;
+        }
+
+        try {
+            com.example.SIGR.entity.Agent agent = staticAgentRepository.findByMatricule(matricule).orElse(null);
+            if (agent != null && agent.getProfil() != null) {
+                return agent.getProfil().getCode();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        return null;
+    }
+
+    /**
+     * Vérifie si l'utilisateur courant a un profil spécifique
+     */
+    public static boolean hasProfil(String profilCode) {
+        String currentProfilCode = getCurrentProfilCode();
+        return currentProfilCode != null && currentProfilCode.equals(profilCode);
+    }
+
+    /**
+     * Vérifie si l'utilisateur courant est un ADMIN_DELEGUE (par profil)
+     */
+    public static boolean isAdminDelegue() {
+        return hasProfil("ADMIN_DELEGUE");
+    }
+
+    /**
+     * Vérifie si l'utilisateur courant est un SUPER_ADMIN (par rôle)
+     */
+    public static boolean isSuperAdmin() {
+        return hasAuthority("SUPER_ADMIN");
+    }
+
+    /**
+     * Vérifie si une entité a été créée par un SUPER_ADMIN
+     * (utilisé pour empêcher ADMIN_DELEGUE de modifier/supprimer les données SUPER_ADMIN)
+     */
+    public static boolean isCreatedBySuperAdmin(String createdBy) {
+        if (createdBy == null) {
+            return false;
+        }
+        // createdBy contient le matricule de l'utilisateur qui a créé l'entité
+        // On doit vérifier si ce matricule correspond à un agent avec le rôle SUPER_ADMIN
+        if (staticAgentRepository == null) {
+            return false;
+        }
+        try {
+            com.example.SIGR.entity.Agent agent = staticAgentRepository.findByMatricule(createdBy).orElse(null);
+            return agent != null && agent.getRole() == com.example.SIGR.entity.Role.SUPER_ADMIN;
+        } catch (Exception e) {
+            return false;
+        }
+    }
 }

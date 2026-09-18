@@ -59,6 +59,12 @@ public class MinistereServiceImpl implements MinistereService {
 
         return toResponse(ministere);
     }
+
+    @Override
+    public Ministere getMinistereEntityById(String id) {
+        return ministereRepository.findById(id).orElse(null);
+    }
+
     public MinistereResponse getByCode(String code) {
         Ministere ministere = ministereRepository.findByCode(code)
                 .orElseThrow(()-> new RuntimeException("Ministere introuvable, id :" + code));

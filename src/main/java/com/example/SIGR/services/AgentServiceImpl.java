@@ -227,6 +227,13 @@ public class AgentServiceImpl implements AgentService {
         return toResponse(agent);
     }
 
+    @Override
+    public Agent getAgentEntityByMatricule(String matricule) {
+        return agentRepository
+                .findByMatricule(matricule)
+                .orElse(null);
+    }
+
     /**
      * Un agent doit toujours pouvoir se retrouver lui-même : cette
      * méthode désactive temporairement le filtre par ministère (qui

@@ -230,6 +230,12 @@ public class    DataInitializer implements CommandLineRunner {
                 "Contrôleur Interne",
                 "Réalise les contrôles de second niveau et les rapports de contrôle interne d'un processus. Évaluations, Mitigation, Audit et Cartographie définitive accessibles en lecture seule ; création, modification et suppression sur le module Contrôle Interne."
         );
+
+        creerProfilSiAbsent(
+                "ADMIN_DELEGUE",
+                "Administrateur Délégué",
+                "Profil avec tous les droits d'administration comme le SUPER_ADMIN, mais ne peut pas modifier ou supprimer les données créées par le SUPER_ADMIN."
+        );
     }
 
     private void creerProfilSiAbsent(String code, String libelle, String description) {
