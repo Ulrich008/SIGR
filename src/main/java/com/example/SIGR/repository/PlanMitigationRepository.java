@@ -24,4 +24,8 @@ public interface PlanMitigationRepository extends JpaRepository<PlanMitigation, 
 
     @Query("SELECT COUNT(DISTINCT pm) FROM PlanMitigation pm JOIN pm.risques r WHERE r.processus.unite.code = :codeUnite")
     long countByRisque_Processus_Unite_Code(@Param("codeUnite") String codeUnite);
+
+    /** IGF 2.3 : périmètre d'un ministère pour la consolidation du CCI */
+    @Query("SELECT DISTINCT pm FROM PlanMitigation pm JOIN pm.risques r WHERE r.processus.unite.ministere.code = :codeMinistere")
+    List<PlanMitigation> findByMinistere(@Param("codeMinistere") String codeMinistere);
 }

@@ -33,6 +33,8 @@ public class IndicateurPerformanceServiceImpl
     private final RisqueRepository risqueRepository;
     private final PlanMitigationRepository planMitigationRepository;
     private final ActionRepository actionRepository;
+    private final com.example.SIGR.repository.PreuveIndicateurRepository preuveIndicateurRepository;
+    private final PlanMitigationService planMitigationService;
 
     public IndicateurPerformanceServiceImpl(
             IndicateurPerformanceRepository repository,
@@ -40,8 +42,12 @@ public class IndicateurPerformanceServiceImpl
             UniteMesureRepository uniteMesureRepository,
             RisqueRepository risqueRepository,
             PlanMitigationRepository planMitigationRepository,
-            ActionRepository actionRepository
+            ActionRepository actionRepository,
+            com.example.SIGR.repository.PreuveIndicateurRepository preuveIndicateurRepository,
+            PlanMitigationService planMitigationService
     ) {
+        this.preuveIndicateurRepository = preuveIndicateurRepository;
+        this.planMitigationService = planMitigationService;
         this.repository = repository;
         this.processusRepository = processusRepository;
         this.uniteMesureRepository = uniteMesureRepository;
@@ -178,6 +184,11 @@ public class IndicateurPerformanceServiceImpl
                     );
         }
 
+        // IGF 2.3 : un indicateur rattaché à un plan fait partie de sa planification
+        planMitigationService.preparerModificationPlanification(
+                planMitigation != null ? planMitigation : (action != null ? action.getPlanMitigation() : null)
+        );
+
         // ================= GENERATION CODE =================
         // Format : I_A_R_<sigleUA><séquence sur 3 chiffres>, séquence propre à l'UA
         String sigleUnite = processus.getUnite().getCode();
@@ -247,6 +258,11 @@ public class IndicateurPerformanceServiceImpl
                 .orElseThrow(() ->
                         new RuntimeException("KPI introuvable : " + code)
                 );
+
+        // IGF 2.3 : état de la planification avant modification (la valeur
+        // obtenue relève du suivi d'exécution et n'est pas concernée)
+        String planificationAvant = empreintePlanification(kpi);
+        PlanMitigation planAvant = planDe(kpi);
 
         if (repository.existsByLibelleIgnoreCaseAndCodeNot(request.getLibelle(), code)) {
             throw new RuntimeException(
@@ -323,11 +339,20 @@ public class IndicateurPerformanceServiceImpl
         kpi.setDateFin(request.getDateFin());
         kpi.setProcessus(processus);
 
+        if (!planificationAvant.equals(empreintePlanification(kpi))) {
+            planMitigationService.preparerModificationPlanification(planAvant);
+            PlanMitigation planApres = planDe(kpi);
+            if (planApres != null && (planAvant == null || !planAvant.getCode().equals(planApres.getCode()))) {
+                planMitigationService.preparerModificationPlanification(planApres);
+            }
+        }
+
         return toResponse(repository.save(kpi));
     }
 
     // ================= DELETE =================
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public void delete(String code) {
 
         IndicateurPerformance kpi = repository.findByCode(code)
@@ -335,7 +360,34 @@ public class IndicateurPerformanceServiceImpl
                         new RuntimeException("KPI introuvable : " + code)
                 );
 
+        planMitigationService.preparerModificationPlanification(planDe(kpi));
+
+        // Les preuves (IGF 1.4) appartiennent à l'indicateur : on les
+        // supprime avec lui pour ne pas bloquer la suppression sur la FK.
+        preuveIndicateurRepository.supprimerParIndicateur(kpi);
         repository.delete(kpi);
+    }
+
+    /** Plan de mitigation auquel l'indicateur se rattache (directement ou via son action) */
+    private static PlanMitigation planDe(IndicateurPerformance kpi) {
+        if (kpi.getPlanMitigation() != null) return kpi.getPlanMitigation();
+        return kpi.getAction() != null ? kpi.getAction().getPlanMitigation() : null;
+    }
+
+    private static String empreintePlanification(IndicateurPerformance kpi) {
+        return String.join("|",
+                String.valueOf(kpi.getLibelle()),
+                String.valueOf(kpi.getFrequence()),
+                String.valueOf(kpi.getValeurCible()),
+                String.valueOf(kpi.getSeuilAlerte()),
+                String.valueOf(kpi.getDateDebut()),
+                String.valueOf(kpi.getDateFin()),
+                kpi.getUniteMesure() != null ? kpi.getUniteMesure().getCode() : "",
+                kpi.getProcessus() != null ? kpi.getProcessus().getCode() : "",
+                kpi.getRisque() != null ? kpi.getRisque().getCode() : "",
+                kpi.getPlanMitigation() != null ? kpi.getPlanMitigation().getCode() : "",
+                kpi.getAction() != null ? kpi.getAction().getCode() : ""
+        );
     }
 
     // ================= RESPONSE =================

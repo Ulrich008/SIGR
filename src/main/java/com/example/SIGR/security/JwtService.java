@@ -22,10 +22,21 @@ public class JwtService {
             "SIGR_SECRET_KEY_2026_ULRICH_APPLICATION";
 
     /**
-     * Expiration : 1 heure
+     * Expiration : paramétrable par l'administrateur (DGI), 60 min par
+     * défaut. Le frontend renouvelle le jeton tant que l'utilisateur est
+     * actif (POST /api/auth/renouveler), la déconnexion n'intervient donc
+     * qu'après inactivité.
      */
-    private static final long EXPIRATION =
-            1000 * 60 * 60;
+    private final com.example.SIGR.services.ParametreSystemeService parametres;
+
+    public JwtService(com.example.SIGR.services.ParametreSystemeService parametres) {
+        this.parametres = parametres;
+    }
+
+    private long expirationMs() {
+        return 60_000L * parametres.getInt(
+                com.example.SIGR.services.ParametreSystemeService.SESSION_DUREE_JETON_MINUTES);
+    }
 
     /**
      * Génération de la clé
@@ -60,7 +71,7 @@ public class JwtService {
                 .setExpiration(
                         new Date(
                                 System.currentTimeMillis()
-                                        + EXPIRATION
+                                        + expirationMs()
                         )
                 )
 

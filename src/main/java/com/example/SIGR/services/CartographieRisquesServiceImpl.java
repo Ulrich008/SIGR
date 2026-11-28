@@ -324,7 +324,7 @@ public class CartographieRisquesServiceImpl implements CartographieRisquesServic
                     // COL C (2)  — Risques retenus
                     setCell(row, 2,  value(r.getLibelleRisque()),          bodyStyle);
                     // COL D (3)  — Type de risque
-                    setCell(row, 3,  value(r.getTypeRisque()),             bodyStyle);
+                    setCell(row, 3,  value(r.getLibelleCategorie() != null ? r.getLibelleCategorie() : r.getTypeRisque()), bodyStyle);
                     // COL E (4)  — Causes probables
                     setCell(row, 4,  value(r.getCauseProbable()),          bodyStyle);
                     // COL F (5)  — Conséquences probables

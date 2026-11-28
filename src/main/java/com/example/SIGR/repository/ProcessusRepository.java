@@ -16,4 +16,7 @@ public interface ProcessusRepository extends JpaRepository<Processus, String> {
     Optional<Processus> findByCode(String code);
 
     long countByUnite_Code(String codeUnite);
+
+    /** IGF 2.3 : périmètre d'un ministère pour la consolidation du CCI */
+    java.util.List<Processus> findByUnite_Ministere_Code(String codeMinistere);
 }

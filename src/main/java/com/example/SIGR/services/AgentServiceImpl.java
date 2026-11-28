@@ -1,5 +1,7 @@
 package com.example.SIGR.services;
 
+import com.example.SIGR.entity.TypeEvenementSecurite;
+
 import com.example.SIGR.dto.request.AgentRequest;
 import com.example.SIGR.dto.response.AgentResponse;
 import com.example.SIGR.dto.response.ImportLigneErreurResponse;
@@ -75,6 +77,7 @@ public class AgentServiceImpl implements AgentService {
     private final NotificationRepository notificationRepository;
     private final PasswordEncoder passwordEncoder;
     private final Validator validator;
+    private final JournalSecuriteService journal;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -86,8 +89,10 @@ public class AgentServiceImpl implements AgentService {
             MinistereRepository ministereRepository,
             NotificationRepository notificationRepository,
             PasswordEncoder passwordEncoder,
-            Validator validator
+            Validator validator,
+            JournalSecuriteService journal
     ) {
+        this.journal = journal;
         this.agentRepository = agentRepository;
         this.uniteRepository = uniteRepository;
         this.profilRepository = profilRepository;
@@ -210,6 +215,9 @@ public class AgentServiceImpl implements AgentService {
 
         Agent saved = agentRepository.save(agent);
 
+        journal.enregistrer(TypeEvenementSecurite.COMPTE_CREE, saved.getMatricule(),
+                "Compte créé : " + habilitations(saved));
+
         return toResponse(saved);
     }
 
@@ -223,6 +231,12 @@ public class AgentServiceImpl implements AgentService {
                                 "Agent introuvable : " + matricule
                         )
                 );
+
+        // DGI : la consultation de la fiche d'un autre agent est tracée
+        if (!matricule.equals(SecurityUtils.getCurrentUser())) {
+            journal.enregistrer(TypeEvenementSecurite.DONNEES_PERSONNELLES_CONSULTEES, matricule,
+                    "Consultation de la fiche de l'agent");
+        }
 
         return toResponse(agent);
     }
@@ -250,6 +264,8 @@ public class AgentServiceImpl implements AgentService {
 
         agent.setPassword(passwordEncoder.encode(nouveauMotDePasse));
         agentRepository.save(agent);
+        journal.enregistrer(TypeEvenementSecurite.DONNEES_PERSONNELLES_MODIFIEES, matricule,
+                "Mot de passe changé par l'agent");
     }
 
     @Override
@@ -257,6 +273,7 @@ public class AgentServiceImpl implements AgentService {
 
         Agent agent = trouverAgentCourantSansFiltre(matricule);
         agent.setEmail(email != null && !email.isBlank() ? email : null);
+        journal.enregistrer(TypeEvenementSecurite.DONNEES_PERSONNELLES_MODIFIEES, matricule, "Email modifié par l'agent");
 
         return toResponse(agentRepository.save(agent));
     }
@@ -322,6 +339,13 @@ public class AgentServiceImpl implements AgentService {
                             && a.getUnite() != null
                             && codeUniteCourant.equals(a.getUnite().getCode()))
                     .collect(Collectors.toList());
+
+            // DGI : un agent n'a pas à voir les données personnelles de ses
+            // collègues (NPI, date de naissance, email) : seule l'identité
+            // utile au choix d'un responsable est renvoyée.
+            return agents.stream()
+                    .map(this::toResponseRestreinte)
+                    .collect(Collectors.toList());
         }
 
         return agents.stream()
@@ -341,6 +365,9 @@ public class AgentServiceImpl implements AgentService {
     public byte[] generateAgentsPdf(String codeMinistereDemande) {
 
         boolean superAdmin = SecurityUtils.hasAuthority("SUPER_ADMIN");
+
+        journal.enregistrer(TypeEvenementSecurite.DONNEES_PERSONNELLES_EXPORTEES, SecurityUtils.getCurrentUser(),
+                "Export PDF de la liste des agents" + (codeMinistereDemande != null ? " (ministère " + codeMinistereDemande + ")" : ""));
 
         String codeMinistereEffectif;
         List<Agent> agents;
@@ -579,6 +606,14 @@ public class AgentServiceImpl implements AgentService {
                         )
                 );
 
+        // DGI : état avant modification, pour tracer chaque changement
+        String roleAvant = agent.getRole() != null ? agent.getRole().name() : null;
+        String profilAvant = agent.getProfil() != null ? agent.getProfil().getCode() : null;
+        String uniteAvant = agent.getUnite() != null ? agent.getUnite().getCode() : null;
+        String ministereAvant = agent.getMinistere() != null ? agent.getMinistere().getCode() : null;
+        String persoAvant = donneesPersonnelles(agent);
+        boolean motDePasseChange = request.getPassword() != null && !request.getPassword().isBlank();
+
         // ================= NPI =================
 
         if (request.getNpi() != null
@@ -725,13 +760,78 @@ public class AgentServiceImpl implements AgentService {
 
         Agent updated = agentRepository.save(agent);
 
+        tracerChangement(TypeEvenementSecurite.ROLE_MODIFIE, matricule, "Rôle", roleAvant,
+                updated.getRole() != null ? updated.getRole().name() : null);
+        tracerChangement(TypeEvenementSecurite.PROFIL_MODIFIE, matricule, "Profil", profilAvant,
+                updated.getProfil() != null ? updated.getProfil().getCode() : null);
+        tracerChangement(TypeEvenementSecurite.UNITE_MODIFIEE, matricule, "Unité administrative", uniteAvant,
+                updated.getUnite() != null ? updated.getUnite().getCode() : null);
+        tracerChangement(TypeEvenementSecurite.MINISTERE_MODIFIE, matricule, "Ministère", ministereAvant,
+                updated.getMinistere() != null ? updated.getMinistere().getCode() : null);
+        if (motDePasseChange) {
+            journal.enregistrer(TypeEvenementSecurite.MOT_DE_PASSE_REINITIALISE, matricule,
+                    "Mot de passe réinitialisé par l'administrateur");
+        }
+        String persoApres = donneesPersonnelles(updated);
+        if (!persoApres.equals(persoAvant)) {
+            journal.enregistrer(TypeEvenementSecurite.DONNEES_PERSONNELLES_MODIFIEES, matricule,
+                    "Champs modifiés : " + champsModifies(persoAvant, persoApres));
+        }
+
         return toResponse(updated);
+    }
+
+    // ================= DGI : TRAÇABILITÉ =================
+
+    private void tracerChangement(TypeEvenementSecurite type, String matricule, String libelle,
+                                  String avant, String apres) {
+        if (!java.util.Objects.equals(avant, apres)) {
+            journal.enregistrer(type, matricule,
+                    libelle + " : " + (avant != null ? avant : "aucun") + " → " + (apres != null ? apres : "aucun"));
+        }
+    }
+
+    private static final String[] CHAMPS_PERSONNELS =
+            {"NPI", "Nom", "Prénoms", "Sexe", "Date de naissance", "Date de prise de service", "Email"};
+
+    /** Empreinte des données personnelles (valeurs jamais écrites dans le journal) */
+    private static String donneesPersonnelles(Agent a) {
+        return String.join("\u0001",
+                String.valueOf(a.getNpi()), String.valueOf(a.getNom()), String.valueOf(a.getPrenoms()),
+                String.valueOf(a.getSexe()), String.valueOf(a.getDateNaissance()),
+                String.valueOf(a.getDatePriseService()), String.valueOf(a.getEmail()));
+    }
+
+    private static String champsModifies(String avant, String apres) {
+        String[] a = avant.split("\u0001", -1);
+        String[] b = apres.split("\u0001", -1);
+        List<String> champs = new java.util.ArrayList<>();
+        for (int i = 0; i < CHAMPS_PERSONNELS.length && i < a.length && i < b.length; i++) {
+            if (!a[i].equals(b[i])) champs.add(CHAMPS_PERSONNELS[i]);
+        }
+        return String.join(", ", champs);
+    }
+
+    private static String habilitations(Agent a) {
+        return "rôle " + (a.getRole() != null ? a.getRole().name() : "aucun")
+                + ", profil " + (a.getProfil() != null ? a.getProfil().getCode() : "aucun")
+                + ", unité " + (a.getUnite() != null ? a.getUnite().getCode() : "aucune")
+                + ", ministère " + (a.getMinistere() != null ? a.getMinistere().getCode() : "aucun");
     }
 
     @Override
     public AgentResponse changeStatus(
             String matricule,
             Boolean enabled
+    ) {
+        return changeStatus(matricule, enabled, null);
+    }
+
+    @Override
+    public AgentResponse changeStatus(
+            String matricule,
+            Boolean enabled,
+            String motif
     ) {
 
         Agent agent = agentRepository
@@ -743,11 +843,59 @@ public class AgentServiceImpl implements AgentService {
                         )
                 );
 
+        if (agent.isRevoque() && Boolean.TRUE.equals(enabled)) {
+            throw new RuntimeException("Ce compte a été révoqué : il ne peut plus être réactivé. Créez un nouveau compte si nécessaire.");
+        }
+        boolean changement = !java.util.Objects.equals(agent.getEnabled(), enabled);
+
         agent.setEnabled(enabled);
+        if (changement) {
+            agent.setDateStatut(java.time.LocalDateTime.now());
+            agent.setMotifStatut(Boolean.TRUE.equals(enabled) ? null : vide(motif));
+        }
 
         Agent updated = agentRepository.save(agent);
 
+        if (changement) {
+            journal.enregistrer(Boolean.TRUE.equals(enabled)
+                            ? TypeEvenementSecurite.COMPTE_REACTIVE : TypeEvenementSecurite.COMPTE_SUSPENDU,
+                    matricule, Boolean.TRUE.equals(enabled) ? "Compte réactivé"
+                            : "Compte suspendu" + (vide(motif) != null ? " : " + motif.trim() : ""));
+        }
+
         return toResponse(updated);
+    }
+
+    /**
+     * DGI : révocation définitive d'un compte (motif obligatoire). Le
+     * compte est désactivé, ses sessions en cours sont refusées dès la
+     * requête suivante, et il ne peut plus être réactivé.
+     */
+    @Override
+    public AgentResponse revoquer(String matricule, String motif) {
+        if (vide(motif) == null) {
+            throw new RuntimeException("Le motif de la révocation est obligatoire.");
+        }
+        if (matricule.equals(SecurityUtils.getCurrentUser())) {
+            throw new RuntimeException("Vous ne pouvez pas révoquer votre propre compte.");
+        }
+        Agent agent = agentRepository.findByMatricule(matricule)
+                .orElseThrow(() -> new RuntimeException("Agent introuvable : " + matricule));
+        if (agent.isRevoque()) {
+            throw new RuntimeException("Ce compte est déjà révoqué.");
+        }
+        agent.setEnabled(false);
+        agent.setRevoque(true);
+        agent.setDateStatut(java.time.LocalDateTime.now());
+        agent.setMotifStatut(motif.trim());
+        Agent updated = agentRepository.save(agent);
+        journal.enregistrer(TypeEvenementSecurite.COMPTE_REVOQUE, matricule,
+                "Compte révoqué : " + motif.trim() + " (" + habilitations(updated) + ")");
+        return toResponse(updated);
+    }
+
+    private static String vide(String v) {
+        return v == null || v.isBlank() ? null : v.trim();
     }
 
     @Override
@@ -768,6 +916,16 @@ public class AgentServiceImpl implements AgentService {
         // nettoyage préalable, la contrainte matricule_destinataire NOT
         // NULL bloquerait systématiquement la suppression de l'agent.
         notificationRepository.deleteByDestinataire_Matricule(matricule);
+
+        // Photo de l'agent (donnée personnelle) : supprimée avec le compte
+        entityManager.createQuery("DELETE FROM ImageReferentiel i WHERE i.type = :type AND i.cle = :cle")
+                .setParameter("type", com.example.SIGR.entity.ImageReferentiel.Type.PHOTO_AGENT)
+                .setParameter("cle", matricule)
+                .executeUpdate();
+
+        // Enregistré avant la suppression : le ministère du compte est encore connu
+        journal.enregistrer(TypeEvenementSecurite.COMPTE_SUPPRIME, matricule,
+                "Compte supprimé : " + agent.getNom() + " " + agent.getPrenoms() + " (" + habilitations(agent) + ")");
 
         agentRepository.delete(agent);
     }
@@ -904,7 +1062,17 @@ public class AgentServiceImpl implements AgentService {
 
     // ================= RESPONSE =================
 
+    private AgentResponse toResponseRestreinte(Agent agent) {
+        AgentResponse r = toResponse(agent);
+        r.masquerDonneesPersonnelles();
+        return r;
+    }
+
     private AgentResponse toResponse(Agent agent) {
+        return construireResponse(agent).withStatut(agent.isRevoque(), agent.getMotifStatut(), agent.getDateStatut());
+    }
+
+    private AgentResponse construireResponse(Agent agent) {
 
        return new AgentResponse(
                 agent.getId(),

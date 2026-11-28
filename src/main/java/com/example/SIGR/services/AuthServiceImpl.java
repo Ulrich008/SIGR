@@ -1,5 +1,7 @@
 package com.example.SIGR.services;
 
+import com.example.SIGR.entity.TypeEvenementSecurite;
+
 import com.example.SIGR.dto.request.ForgotPasswordRequest;
 import com.example.SIGR.dto.request.LoginRequest;
 import com.example.SIGR.dto.request.ResetPasswordRequest;
@@ -32,6 +34,7 @@ public class AuthServiceImpl implements AuthService {
     private final JwtService jwtService;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final EmailService emailService;
+    private final JournalSecuriteService journal;
 
     @Value("${app.frontend-url}")
     private String frontendUrl;
@@ -41,8 +44,10 @@ public class AuthServiceImpl implements AuthService {
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             PasswordResetTokenRepository passwordResetTokenRepository,
-            EmailService emailService
+            EmailService emailService,
+            JournalSecuriteService journal
     ) {
+        this.journal = journal;
         this.agentRepository = agentRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
@@ -56,15 +61,26 @@ public class AuthServiceImpl implements AuthService {
         // Recherche de l'agent
         Agent agent = agentRepository
                 .findByMatricule(request.getMatricule())
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "Matricule ou mot de passe incorrect"
-                        )
-                );
+                .orElse(null);
+
+        if (agent == null) {
+            // DGI : historique des connexions, y compris les échecs
+            journal.enregistrerPar(TypeEvenementSecurite.CONNEXION_ECHOUEE, null, null,
+                    "Matricule inconnu : " + tronquer(request.getMatricule()));
+            throw new RuntimeException("Matricule ou mot de passe incorrect");
+        }
 
         // Vérification du compte
+        if (agent.isRevoque()) {
+            journal.enregistrerPar(TypeEvenementSecurite.CONNEXION_ECHOUEE, agent.getMatricule(), agent.getMatricule(),
+                    "Tentative de connexion sur un compte révoqué");
+            throw new RuntimeException("Votre compte a été révoqué");
+        }
+
         if (Boolean.FALSE.equals(agent.getEnabled())) {
 
+            journal.enregistrerPar(TypeEvenementSecurite.CONNEXION_ECHOUEE, agent.getMatricule(), agent.getMatricule(),
+                    "Tentative de connexion sur un compte suspendu");
             throw new RuntimeException(
                     "Votre compte est désactivé"
             );
@@ -79,11 +95,42 @@ public class AuthServiceImpl implements AuthService {
 
         if (!passwordMatches) {
 
+            journal.enregistrerPar(TypeEvenementSecurite.CONNEXION_ECHOUEE, agent.getMatricule(), agent.getMatricule(),
+                    "Mot de passe incorrect");
             throw new RuntimeException(
                     "Matricule ou mot de passe incorrect"
             );
         }
 
+        journal.enregistrerPar(TypeEvenementSecurite.CONNEXION_REUSSIE, agent.getMatricule(), agent.getMatricule(), null);
+        return reponseConnexion(agent);
+    }
+
+    private static String tronquer(String v) {
+        if (v == null) return "";
+        return v.length() > 50 ? v.substring(0, 50) : v;
+    }
+
+    /**
+     * DGI (délai de connexion) : renouvelle le jeton de l'agent connecté,
+     * appelé par le frontend tant que l'utilisateur est actif. Refusé si
+     * le compte a été suspendu ou révoqué entre-temps.
+     */
+    @Override
+    public LoginResponse renouveler() {
+        String matricule = com.example.SIGR.security.SecurityUtils.getCurrentUser();
+        if (matricule == null) {
+            throw new RuntimeException("Session expirée, veuillez vous reconnecter (compte non authentifié)");
+        }
+        Agent agent = agentRepository.findByMatricule(matricule)
+                .orElseThrow(() -> new RuntimeException("Session expirée, veuillez vous reconnecter (compte introuvable)"));
+        if (Boolean.FALSE.equals(agent.getEnabled()) || agent.isRevoque()) {
+            throw new RuntimeException("Votre compte est désactivé");
+        }
+        return reponseConnexion(agent);
+    }
+
+    private LoginResponse reponseConnexion(Agent agent) {
         // Génération du token
         String token = jwtService.generateToken(
                 agent.getMatricule(),
@@ -164,6 +211,8 @@ public class AuthServiceImpl implements AuthService {
         Agent agent = resetToken.getAgent();
         agent.setPassword(passwordEncoder.encode(request.getNouveauMotDePasse()));
         agentRepository.save(agent);
+        journal.enregistrerPar(TypeEvenementSecurite.MOT_DE_PASSE_REINITIALISE, agent.getMatricule(), agent.getMatricule(),
+                "Réinitialisation par lien « mot de passe oublié »");
 
         resetToken.setUtilise(true);
         passwordResetTokenRepository.save(resetToken);

@@ -50,11 +50,119 @@ public class    DataInitializer implements CommandLineRunner {
     @Override
     public void run(String... args) {
 
+        supprimerContraintesEnumObsoletes();
         supprimerContraintesMinistereObsoletes();
         reparerCodeMinistereHerite();
         migrerPlanMitigationRisqueVersTableJointure();
+        migrerCircuitValidation();
+        initialiserCircuitEtendu();
         initProfils();
         initAdmin();
+    }
+
+    /**
+     * Hibernate 6 génère, à la création d'une table, une contrainte CHECK
+     * listant les valeurs de chaque colonne @Enumerated(STRING)
+     * (ex. notification_type_check). Avec ddl-auto=update, cette contrainte
+     * n'est jamais mise à jour : toute valeur ajoutée ensuite à l'enum
+     * (nouvelles étapes de EtapeValidation, nouveaux TypeNotification...)
+     * est alors refusée par PostgreSQL à l'insertion. On supprime donc ces
+     * contraintes au démarrage ; la validité des valeurs reste garantie par
+     * le typage enum côté Java. Seules les contraintes CHECK de forme
+     * « colonne = ANY (ARRAY[...]) » du schéma courant sont visées.
+     */
+    private void supprimerContraintesEnumObsoletes() {
+
+        transactionTemplate.executeWithoutResult(status -> {
+
+            entityManager.createNativeQuery("""
+                    DO $$
+                    DECLARE
+                        r RECORD;
+                    BEGIN
+                        FOR r IN
+                            SELECT c.conname, c.conrelid::regclass AS table_name
+                            FROM pg_constraint c
+                            WHERE c.contype = 'c'
+                              AND c.connamespace = current_schema()::regnamespace
+                              AND pg_get_constraintdef(c.oid) LIKE '%= ANY (%ARRAY[%'
+                        LOOP
+                            EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', r.table_name, r.conname);
+                        END LOOP;
+                    END $$;
+                    """).executeUpdate();
+        });
+    }
+
+    /**
+     * Observation IGF 2.3 — nouveau circuit de validation des risques :
+     * Manager Risque (FORMALISATION) -> CCI (pré-validation) -> Responsable
+     * Risque / DG (validation) -> VALIDEE ; un différé ou un rejet ramène en
+     * FORMALISATION. Les risques encore positionnés sur une étape de
+     * l'ancien circuit sont repositionnés :
+     * - MANAGER_RISQUE (relais du Manager)      -> FORMALISATION, non transmis
+     * - CCI_VERS_RESPONSABLE (relais du CCI)    -> CCI (le CCI pré-valide désormais)
+     * - CCI_VERS_CMMR / CMMR (déjà validés par le Responsable) -> VALIDEE
+     * - REJETEE (rejet définitif)               -> FORMALISATION, non transmis
+     *   (un rejet n'est plus définitif ; avis REJETE et motif conservés)
+     * - PILOTE (circuit encore plus ancien)     -> FORMALISATION, non transmis
+     *
+     * Idempotente : sans effet une fois les étapes migrées. Seule la table
+     * risque est touchée : risque_audit garde l'historique tel qu'il était.
+     */
+    private void migrerCircuitValidation() {
+
+        transactionTemplate.executeWithoutResult(status -> {
+
+            entityManager.createNativeQuery("""
+                    UPDATE risque
+                    SET etape_validation = 'FORMALISATION', transmis = false
+                    WHERE etape_validation IN ('MANAGER_RISQUE', 'REJETEE', 'PILOTE')
+                    """).executeUpdate();
+
+            entityManager.createNativeQuery("""
+                    UPDATE risque
+                    SET etape_validation = 'CCI'
+                    WHERE etape_validation = 'CCI_VERS_RESPONSABLE'
+                    """).executeUpdate();
+
+            entityManager.createNativeQuery("""
+                    UPDATE risque
+                    SET etape_validation = 'VALIDEE'
+                    WHERE etape_validation IN ('CCI_VERS_CMMR', 'CMMR')
+                    """).executeUpdate();
+        });
+    }
+
+    /**
+     * Observation IGF 2.3 — le circuit s'étend aux processus, évaluations et
+     * plans de mitigation. Pour les lignes antérieures (colonne NULL) :
+     * - une évaluation d'un risque déjà VALIDEE est considérée validée :
+     *   l'ancien circuit exigeait l'évaluation avant la transmission, le
+     *   CCI et le DG l'ont donc examinée avec le risque ;
+     * - tout le reste (processus, autres évaluations, plans) démarre en
+     *   FORMALISATION : aucune validation n'a jamais été enregistrée.
+     * Ne touche que les lignes NULL : sans effet aux démarrages suivants.
+     */
+    private void initialiserCircuitEtendu() {
+
+        transactionTemplate.executeWithoutResult(status -> {
+
+            entityManager.createNativeQuery("""
+                    UPDATE evaluation e
+                    SET etape_validation = 'VALIDEE', avis_validation = 'VALIDE'
+                    WHERE e.etape_validation IS NULL
+                      AND EXISTS (SELECT 1 FROM risque r
+                                  WHERE r.id_risque = e.id_risque
+                                    AND r.etape_validation = 'VALIDEE')
+                    """).executeUpdate();
+
+            for (String table : java.util.List.of("processus", "evaluation", "plan_mitigation")) {
+                entityManager.createNativeQuery(
+                        "UPDATE " + table + " SET etape_validation = 'FORMALISATION' WHERE etape_validation IS NULL"
+                ).executeUpdate();
+            }
+        });
     }
 
     /**

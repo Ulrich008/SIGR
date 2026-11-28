@@ -2,9 +2,12 @@ package com.example.SIGR.services;
 import com.example.SIGR.dto.request.EvaluationRequest;
 import com.example.SIGR.dto.response.CartographieRisqueDetailResponse;
 import com.example.SIGR.dto.response.EvaluationResponse;
+import com.example.SIGR.entity.AvisRisque;
+import com.example.SIGR.entity.TypeElementCircuit;
 import com.example.SIGR.entity.Agent;
 import com.example.SIGR.entity.EtapeValidation;
 import com.example.SIGR.entity.Evaluation;
+import com.example.SIGR.entity.ModeCalculMaitrise;
 import com.example.SIGR.entity.Risque;
 import com.example.SIGR.entity.StatutRisque;
 import com.example.SIGR.entity.StrategieRisque;
@@ -24,15 +27,18 @@ public class EvaluationServiceImpl implements EvaluationService {
     private final EvaluationRepository evaluationRepository;
     private final RisqueRepository risqueRepository;
     private final AgentRepository agentRepository;
+    private final CircuitValidationService circuit;
 
     public EvaluationServiceImpl(
             EvaluationRepository evaluationRepository,
             RisqueRepository risqueRepository,
-            AgentRepository agentRepository
+            AgentRepository agentRepository,
+            CircuitValidationService circuit
     ) {
         this.evaluationRepository = evaluationRepository;
         this.risqueRepository = risqueRepository;
         this.agentRepository = agentRepository;
+        this.circuit = circuit;
     }
 
     // ================= CARTOGRAPHIE =================
@@ -107,6 +113,13 @@ public class EvaluationServiceImpl implements EvaluationService {
             risqueModifie = true;
         }
 
+        // Nouvelle évaluation : elle doit repasser par le circuit (et par le
+        // CMMR) avant que le risque ne revienne dans la cartographie définitive
+        if (risque.isDefinitif()) {
+            risque.retirerDuDefinitif();
+            risqueModifie = true;
+        }
+
         if (risqueModifie) {
             risqueRepository.save(risque);
         }
@@ -163,6 +176,7 @@ public class EvaluationServiceImpl implements EvaluationService {
                 );
 
         verifierRisqueModifiable(risque);
+        circuit.verifierModifiable(TypeElementCircuit.EVALUATION, evaluation.getValidation());
 
         Agent agent = null;
 
@@ -203,9 +217,18 @@ public class EvaluationServiceImpl implements EvaluationService {
             risqueModifie = true;
         }
 
+        // Évaluation modifiée : le risque sort de la cartographie définitive
+        if (risque.isDefinitif()) {
+            risque.retirerDuDefinitif();
+            risqueModifie = true;
+        }
+
         if (risqueModifie) {
             risqueRepository.save(risque);
         }
+
+        // Une évaluation validée qui est modifiée doit être revalidée
+        circuit.apresModification(evaluation.getValidation());
 
         Evaluation updated = evaluationRepository.save(evaluation);
 
@@ -223,7 +246,51 @@ public class EvaluationServiceImpl implements EvaluationService {
                         )
                 );
 
+        circuit.verifierModifiable(TypeElementCircuit.EVALUATION, evaluation.getValidation());
         evaluationRepository.delete(evaluation);
+    }
+
+    // ================= CIRCUIT DE VALIDATION (IGF 2.3) =================
+
+    /**
+     * Le Manager Risque transmet l'évaluation au CCI. Validations
+     * successives : le risque évalué doit d'abord avoir été validé.
+     */
+    @Override
+    public EvaluationResponse transmettre(String code) {
+        Evaluation evaluation = evaluationRepository.findByCode(code)
+                .orElseThrow(() -> new RuntimeException("Evaluation introuvable : " + code));
+
+        Risque risque = evaluation.getRisque();
+        if (risque == null || risque.getEtapeValidation() != EtapeValidation.VALIDEE) {
+            throw new RuntimeException(
+                    "Le risque évalué doit d'abord être validé (CCI puis DG) avant de transmettre son évaluation."
+            );
+        }
+
+        circuit.transmettre(TypeElementCircuit.EVALUATION, evaluation.getValidation());
+        Evaluation saved = evaluationRepository.save(evaluation);
+        notifier(saved, EtapeValidation.FORMALISATION, null);
+        return toResponse(saved);
+    }
+
+    /** Avis du CCI (pré-validation) ou du DG (validation) */
+    @Override
+    public EvaluationResponse validerAvis(String code, com.example.SIGR.dto.request.AvisRisqueRequest request) {
+        Evaluation evaluation = evaluationRepository.findByCode(code)
+                .orElseThrow(() -> new RuntimeException("Evaluation introuvable : " + code));
+
+        EtapeValidation depart = circuit.rendreAvis(TypeElementCircuit.EVALUATION, evaluation.getValidation(), request);
+        Evaluation saved = evaluationRepository.save(evaluation);
+        notifier(saved, depart, request.getAvis());
+        return toResponse(saved);
+    }
+
+    private void notifier(Evaluation e, EtapeValidation depart, AvisRisque avis) {
+        Risque r = e.getRisque();
+        String libelle = r != null ? r.getLibelle() : e.getCode();
+        circuit.notifier(TypeElementCircuit.EVALUATION, e.getCode(), libelle,
+                r != null ? r.getProcessus() : null, depart, avis, e.getValidation().getMotif());
     }
 
     // ================= MAPPING =================
@@ -251,11 +318,11 @@ public class EvaluationServiceImpl implements EvaluationService {
         // type, arrondi, plafonné à 3. Le serveur reste ainsi la source de
         // vérité même en cas d'appel API direct contournant l'UI.
         evaluation.setProtection(
-                calculerScoreMaitrise(risque.getBonnesPratiquesList(), "[Protection]", request.getControleExistants())
+                calculerScoreMaitrise(risque, "[Protection]", request.getControleExistants())
         );
 
         evaluation.setPrevention(
-                calculerScoreMaitrise(risque.getBonnesPratiquesList(), "[Prévention]", request.getControleExistants())
+                calculerScoreMaitrise(risque, "[Prévention]", request.getControleExistants())
         );
 
         // ================= CONTROLES =================
@@ -330,15 +397,12 @@ public class EvaluationServiceImpl implements EvaluationService {
 
     /**
      * Une réévaluation (nouvelle Evaluation sur un risque qui en possède déjà
-     * au moins une) n'est autorisée que si le risque est encore en
-     * Formalisation (pas transmis, ou redescendu jusque-là par un différé —
-     * on corrige avant de retransmettre) ou si le CMMR a rendu son avis final
-     * positif (etapeValidation == VALIDEE). Tant que le dossier est en cours
-     * de circuit (Pilote/CCI/CMMR, en attente d'avis) ou a été rejeté, aucune
-     * nouvelle évaluation n'est possible — un rejet précoce (par le Pilote ou
-     * la CCI, avant d'atteindre le CMMR) bloque donc la réévaluation
-     * indéfiniment, par choix métier. Le SUPER_ADMIN n'est pas soumis à ce
-     * verrou.
+     * au moins une) n'est autorisée que si le risque est en Formalisation
+     * (pas encore transmis, ou revenu chez le Manager Risque après un
+     * différé / rejet du CCI ou du DG) ou s'il a été validé par le
+     * Responsable Risque / DG (etapeValidation == VALIDEE). Pendant la
+     * pré-validation (CCI) ou la validation (DG), aucune nouvelle évaluation
+     * n'est possible. Le SUPER_ADMIN n'est pas soumis à ce verrou.
      */
     private void verifierReevaluationAutorisee(Risque risque) {
         if (SecurityUtils.hasAuthority("SUPER_ADMIN")) {
@@ -355,25 +419,28 @@ public class EvaluationServiceImpl implements EvaluationService {
 
         if (!autorise) {
             throw new RuntimeException(
-                    "Ce risque ne peut être réévalué qu'après l'avis final de validation du CMMR."
+                    "Ce risque est en cours de validation (CCI ou DG) : il ne peut pas être réévalué pour le moment."
             );
         }
     }
 
     // ================= CALCUL PROTECTION / PREVENTION =================
     /**
-     * (nombre de bonnes pratiques du type présentes dans controleExistants × 3)
-     * / nombre total de bonnes pratiques de ce type sur le risque, arrondi et
-     * plafonné à 3. Réplique exactement la formule du frontend
+     * Score de maîtrise (0 à 3) d'une catégorie de bonnes pratiques, une
+     * pratique étant « mise en œuvre » si son libellé figure dans
+     * controleExistants. Selon le mode du risque (IGF 1.2) :
+     * - LINEAIRE : round(nb mises en œuvre × 3 / nb total de la catégorie) ;
+     * - PONDERE  : round(Σ poids des mises en œuvre × 3 / 100).
+     * Plafonné à 3. Réplique exactement la formule du frontend
      * (calculateScoresFromExistants dans evaluations-form.component.ts).
      */
     private Integer calculerScoreMaitrise(
-            List<String> pratiquesRisque,
+            Risque risque,
             String prefixeType,
             String controleExistants
     ) {
 
-        List<String> pratiquesDuType = pratiquesRisque.stream()
+        List<String> pratiquesDuType = risque.getBonnesPratiquesList().stream()
                 .filter(p -> p.startsWith(prefixeType))
                 .collect(Collectors.toList());
 
@@ -385,13 +452,24 @@ public class EvaluationServiceImpl implements EvaluationService {
                 ? ""
                 : controleExistants.toLowerCase();
 
-        long nbPresentes = pratiquesDuType.stream()
+        List<String> presentes = pratiquesDuType.stream()
                 .filter(p -> existantsMinuscule.contains(
                         p.substring(prefixeType.length()).trim().toLowerCase()
                 ))
-                .count();
+                .collect(Collectors.toList());
 
-        long score = Math.round((nbPresentes * 3.0) / pratiquesDuType.size());
+        long score;
+
+        if (risque.getModeCalculMaitrise() == ModeCalculMaitrise.PONDERE) {
+            java.util.Map<String, Integer> poids = risque.getPoidsBonnesPratiquesMap();
+            int sommePoids = presentes.stream()
+                    .mapToInt(p -> poids.getOrDefault(p, 0))
+                    .sum();
+            score = Math.round((sommePoids * 3.0) / 100);
+        } else {
+            score = Math.round((presentes.size() * 3.0) / pratiquesDuType.size());
+        }
+
         return (int) Math.min(3, score);
     }
 
@@ -557,6 +635,6 @@ public class EvaluationServiceImpl implements EvaluationService {
                 e.getEvaluePar() != null
                         ? e.getEvaluePar().getNom()
                         : null
-        );
+        ).withValidation(e.getValidation());
     }
 }

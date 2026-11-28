@@ -52,6 +52,12 @@ public interface AgentService {
      */
     AgentResponse changeStatus(String matricule, Boolean enabled);
 
+    /** DGI : suspension (motif facultatif) ou réactivation, tracée au journal */
+    AgentResponse changeStatus(String matricule, Boolean enabled, String motif);
+
+    /** DGI : révocation définitive, motif obligatoire */
+    AgentResponse revoquer(String matricule, String motif);
+
     /**
      * Suppression d'un agent
      */

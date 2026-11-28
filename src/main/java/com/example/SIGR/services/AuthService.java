@@ -26,4 +26,7 @@ public interface AuthService {
      * email. Échoue si le jeton est introuvable, déjà utilisé ou expiré.
      */
     void reinitialiserMotDePasse(ResetPasswordRequest request);
+
+    /** Renouvelle le jeton de l'agent connecté (DGI : session prolongée tant qu'il est actif) */
+    LoginResponse renouveler();
 }

@@ -83,6 +83,19 @@ public class Evaluation extends Auditable {
     @JoinColumn(name = "evalue_par", referencedColumnName = "matricule_agent")
     private Agent evaluePar;
 
+
+    /** Circuit de validation (IGF 2.3) : Manager -> CCI -> DG */
+    @Embedded
+    private EtatValidation validation = new EtatValidation();
+
+    /** Hibernate rend null un embeddable dont toutes les colonnes sont NULL */
+    public EtatValidation getValidation() {
+        if (validation == null) {
+            validation = new EtatValidation();
+        }
+        return validation;
+    }
+
     // ================= CALCULS METIER =================
 
     /**

@@ -36,4 +36,23 @@ public interface PlanMitigationService {
      * d'une action.
      */
     void recalculerStatut(String codePlanMitigation);
+
+    /** IGF 2.3 : transmission au CCI par le Manager Risque */
+    PlanMitigationResponse transmettre(String code);
+
+    /** IGF 2.3 : avis du CCI ou du DG */
+    PlanMitigationResponse validerAvis(String code, com.example.SIGR.dto.request.AvisRisqueRequest request);
+
+    /**
+     * IGF 2.3 : à appeler avant de modifier la planification du plan
+     * (actions, indicateurs). Refusée pendant la validation ; un plan
+     * validé revient en formulation.
+     */
+    void preparerModificationPlanification(com.example.SIGR.entity.PlanMitigation plan);
+
+    /**
+     * Crée (code null) ou régénère un plan à partir des processus, actions
+     * et indicateurs choisis : rien n'est saisi, tout est déduit.
+     */
+    PlanMitigationResponse generer(String code, com.example.SIGR.dto.request.GenerationPlanMitigationRequest request);
 }

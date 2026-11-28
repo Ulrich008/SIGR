@@ -50,6 +50,13 @@ public class CartographieRisqueDetailResponse {
     // ================= AUDIT =================
     private String evaluePar;
 
+    // ================= DGI : catégorie de risques =================
+    private String codeCategorie;
+    private String libelleCategorie;
+
+    public String getCodeCategorie() { return codeCategorie; }
+    public String getLibelleCategorie() { return libelleCategorie; }
+
     // ================= CONSTRUCTEUR JPQL =================
     public CartographieRisqueDetailResponse(
             String codeRisque,
@@ -86,8 +93,13 @@ public class CartographieRisqueDetailResponse {
             LocalDate dateFin,
             String bonnesPratiques,
 
-            String evaluePar
+            String evaluePar,
+
+            String codeCategorie,
+            String libelleCategorie
     ) {
+        this.codeCategorie = codeCategorie;
+        this.libelleCategorie = libelleCategorie;
         this.codeRisque = codeRisque;
         this.libelleRisque = libelleRisque;
         this.typeRisque = typeRisque;

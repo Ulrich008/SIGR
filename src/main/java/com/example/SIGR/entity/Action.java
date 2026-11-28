@@ -15,9 +15,9 @@ import java.util.List;
 @Table(name = "action")
 @Audited
 @FilterDef(name = "ministereFilter", parameters = @ParamDef(name = "codeMinistere", type = String.class))
-@Filter(name = "ministereFilter", condition = "id_plan IN (SELECT pmr.id_plan FROM plan_mitigation_risque pmr JOIN risque r ON r.id_risque = pmr.id_risque WHERE r.code_processus IN (SELECT p.code_processus FROM processus p WHERE p.id_unite IN (SELECT ua.id_unite FROM unite_administrative ua WHERE ua.code_ministere = :codeMinistere)))")
+@Filter(name = "ministereFilter", condition = "(code_risque IN (SELECT r.code FROM risque r WHERE r.code_processus IN (SELECT p.code_processus FROM processus p WHERE p.id_unite IN (SELECT ua.id_unite FROM unite_administrative ua WHERE ua.code_ministere = :codeMinistere))) OR id_plan IN (SELECT pmr.id_plan FROM plan_mitigation_risque pmr JOIN risque r ON r.id_risque = pmr.id_risque WHERE r.code_processus IN (SELECT p.code_processus FROM processus p WHERE p.id_unite IN (SELECT ua.id_unite FROM unite_administrative ua WHERE ua.code_ministere = :codeMinistere))))")
 @FilterDef(name = "uaFilter", parameters = @ParamDef(name = "codeUnite", type = String.class))
-@Filter(name = "uaFilter", condition = "id_plan IN (SELECT pmr.id_plan FROM plan_mitigation_risque pmr JOIN risque r ON r.id_risque = pmr.id_risque WHERE r.code_processus IN (SELECT p.code_processus FROM processus p WHERE p.id_unite IN (SELECT ua.id_unite FROM unite_administrative ua WHERE ua.code_unite = :codeUnite)))")
+@Filter(name = "uaFilter", condition = "(code_risque IN (SELECT r.code FROM risque r WHERE r.code_processus IN (SELECT p.code_processus FROM processus p WHERE p.id_unite IN (SELECT ua.id_unite FROM unite_administrative ua WHERE ua.code_unite = :codeUnite))) OR id_plan IN (SELECT pmr.id_plan FROM plan_mitigation_risque pmr JOIN risque r ON r.id_risque = pmr.id_risque WHERE r.code_processus IN (SELECT p.code_processus FROM processus p WHERE p.id_unite IN (SELECT ua.id_unite FROM unite_administrative ua WHERE ua.code_unite = :codeUnite))))")
 public class Action extends Auditable {
 
     @Id
@@ -54,12 +54,29 @@ public class Action extends Auditable {
     private StatutAction statut;
 
     /**
+     * Budget prévu pour la mise en œuvre de l'action, en FCFA (IGF 1.5).
+     * Une action dont le coût est > 0 est dite « à incidence financière ».
+     */
+    @Column(name = "cout_estimatif", precision = 18, scale = 2)
+    private java.math.BigDecimal coutEstimatif;
+
+    /**
+     * Indique si le budget de l'action a été inscrit au Plan de Travail
+     * Annuel (PTA). Tant qu'une action à incidence financière n'est pas
+     * inscrite au PTA, une alerte est levée (IGF 1.5).
+     */
+    @Column(name = "inscrit_pta")
+    private Boolean inscritPta = false;
+
+    /**
      * RELATION :
      * Plusieurs actions peuvent appartenir à un même plan de mitigation
      * => Many Actions → One PlanMitigation
      */
     @ManyToOne
-    @JoinColumn(name = "id_plan", nullable = false)
+    // Facultatif : l'action est créée seule, puis regroupée dans un plan
+    // généré automatiquement (voir PlanMitigationService.generer).
+    @JoinColumn(name = "id_plan")
     private PlanMitigation planMitigation;
 
     /**
@@ -181,5 +198,29 @@ public class Action extends Auditable {
     public Action setResponsable(Agent responsable) {
         this.responsable = responsable;
         return this;
+    }
+
+    public java.math.BigDecimal getCoutEstimatif() {
+        return coutEstimatif;
+    }
+
+    public Action setCoutEstimatif(java.math.BigDecimal coutEstimatif) {
+        this.coutEstimatif = coutEstimatif;
+        return this;
+    }
+
+    public Boolean getInscritPta() {
+        return Boolean.TRUE.equals(inscritPta);
+    }
+
+    public Action setInscritPta(Boolean inscritPta) {
+        this.inscritPta = Boolean.TRUE.equals(inscritPta);
+        return this;
+    }
+
+    /** Action à incidence financière : coût estimatif renseigné et > 0 */
+    @Transient
+    public boolean isIncidenceFinanciere() {
+        return coutEstimatif != null && coutEstimatif.signum() > 0;
     }
 }

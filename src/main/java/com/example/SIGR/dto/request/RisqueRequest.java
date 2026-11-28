@@ -17,15 +17,34 @@ public class RisqueRequest {
     @Size(max = 200, message = "Le libellé ne doit pas dépasser 200 caractères")
     private String libelle;
 
-    @NotBlank(message = "La finalité du processus menacée par ce risque est obligatoire")
-    @Size(max = 500, message = "La finalité ne doit pas dépasser 500 caractères")
+    /** Ancien champ (une seule finalité), conservé pour compatibilité ; préférer finalites */
+    @Size(max = 2000, message = "La finalité ne doit pas dépasser 2000 caractères")
     private String finalite;
+
+    /** DGI : finalités du processus menacées par ce risque (au moins une) */
+    private List<String> finalites;
+
+    /** DGI : description de la nature du risque */
+    @Size(max = 5000, message = "La description ne doit pas dépasser 5000 caractères")
+    private String description;
+
+    /** DGI : facteurs déclencheurs */
+    private List<String> facteursDeclencheurs;
+
+    /** DGI : catégorie de risques (référentiel paramétrable) */
+    private String codeCategorie;
 
     private List<String> causeProbable;
 
     private List<String> consequenceProbable;
 
     private List<String> bonnesPratiques;
+
+    /** LINEAIRE (défaut) ou PONDERE — IGF 1.2 */
+    private com.example.SIGR.entity.ModeCalculMaitrise modeCalculMaitrise;
+
+    /** Poids (%) par bonne pratique préfixée, requis en mode PONDERE */
+    private java.util.Map<String, Integer> poidsBonnesPratiques;
 
     private StrategieRisque strategieRisque;
 
@@ -38,7 +57,7 @@ public class RisqueRequest {
     // 🔥 RENOMMÉ ICI
     private String codeCartographie;
 
-    @NotNull(message = "Le type de risque est obligatoire")
+    /** Ancien type figé, conservé pour compatibilité ; préférer codeCategorie */
     private TypeRisque typeRisque;
 
     private AvisRisque avis;
@@ -176,4 +195,44 @@ public class RisqueRequest {
         this.transmis = transmis;
         return this;
     }
+
+    public com.example.SIGR.entity.ModeCalculMaitrise getModeCalculMaitrise() {
+        return modeCalculMaitrise;
+    }
+
+    public RisqueRequest setModeCalculMaitrise(com.example.SIGR.entity.ModeCalculMaitrise modeCalculMaitrise) {
+        this.modeCalculMaitrise = modeCalculMaitrise;
+        return this;
+    }
+
+    public java.util.Map<String, Integer> getPoidsBonnesPratiques() {
+        return poidsBonnesPratiques;
+    }
+
+    public RisqueRequest setPoidsBonnesPratiques(java.util.Map<String, Integer> poidsBonnesPratiques) {
+        this.poidsBonnesPratiques = poidsBonnesPratiques;
+        return this;
+    }
+
+    // ================= DGI =================
+
+    /** Finalités demandées : la liste si fournie, sinon l'ancien champ unique */
+    public List<String> getFinalitesEffectives() {
+        if (finalites != null && finalites.stream().anyMatch(f -> f != null && !f.isBlank())) {
+            return finalites.stream().filter(f -> f != null && !f.isBlank()).map(String::trim).distinct().toList();
+        }
+        if (finalite != null && !finalite.isBlank()) {
+            return java.util.Arrays.stream(finalite.split(";")).map(String::trim).filter(f -> !f.isEmpty()).toList();
+        }
+        return List.of();
+    }
+
+    public List<String> getFinalites() { return finalites; }
+    public RisqueRequest setFinalites(List<String> finalites) { this.finalites = finalites; return this; }
+    public String getDescription() { return description; }
+    public RisqueRequest setDescription(String description) { this.description = description; return this; }
+    public List<String> getFacteursDeclencheurs() { return facteursDeclencheurs; }
+    public RisqueRequest setFacteursDeclencheurs(List<String> f) { this.facteursDeclencheurs = f; return this; }
+    public String getCodeCategorie() { return codeCategorie; }
+    public RisqueRequest setCodeCategorie(String codeCategorie) { this.codeCategorie = codeCategorie; return this; }
 }

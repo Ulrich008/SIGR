@@ -2,7 +2,11 @@ package com.example.SIGR.services;
 
 import com.example.SIGR.dto.request.ProcessusRequest;
 import com.example.SIGR.dto.response.ProcessusResponse;
+import com.example.SIGR.dto.request.AvisRisqueRequest;
 import com.example.SIGR.entity.Agent;
+import com.example.SIGR.entity.AvisRisque;
+import com.example.SIGR.entity.EtapeValidation;
+import com.example.SIGR.entity.TypeElementCircuit;
 import com.example.SIGR.entity.Processus;
 import com.example.SIGR.entity.UniteAdministrative;
 import com.example.SIGR.repository.AgentRepository;
@@ -19,15 +23,18 @@ public class ProcessusServiceImpl implements ProcessusService {
     private final ProcessusRepository processusRepository;
     private final UniteAdministrativeRepository uniteRepository;
     private final AgentRepository agentRepository;
+    private final CircuitValidationService circuit;
 
     public ProcessusServiceImpl(
             ProcessusRepository processusRepository,
             UniteAdministrativeRepository uniteRepository,
-            AgentRepository agentRepository
+            AgentRepository agentRepository,
+            CircuitValidationService circuit
     ) {
         this.processusRepository = processusRepository;
         this.uniteRepository = uniteRepository;
         this.agentRepository = agentRepository;
+        this.circuit = circuit;
     }
 
     // ================= CREATE =================
@@ -101,6 +108,8 @@ public class ProcessusServiceImpl implements ProcessusService {
                         new RuntimeException("Processus introuvable : " + code)
                 );
 
+        circuit.verifierModifiable(TypeElementCircuit.PROCESSUS, processus.getValidation());
+
         // ✅ CORRECTION : vérifie si un AUTRE processus possède déjà ce libellé
         if (processusRepository.existsByLibelleAndCodeNot(request.getLibelle(), code)) {
             throw new RuntimeException(
@@ -125,6 +134,9 @@ public class ProcessusServiceImpl implements ProcessusService {
         processus.setUnite(unite);
         processus.setProprietaire(proprietaire);
 
+        // Un processus validé qui est modifié doit être revalidé
+        circuit.apresModification(processus.getValidation());
+
         Processus updated = processusRepository.save(processus);
         return toResponse(updated);
     }
@@ -136,7 +148,39 @@ public class ProcessusServiceImpl implements ProcessusService {
                 .orElseThrow(() ->
                         new RuntimeException("Processus introuvable : " + code)
                 );
+        circuit.verifierModifiable(TypeElementCircuit.PROCESSUS, processus.getValidation());
         processusRepository.delete(processus);
+    }
+
+    // ================= CIRCUIT DE VALIDATION (IGF 2.3) =================
+
+    /** Après définition du processus, le Manager Risque le transmet au CCI */
+    @Override
+    public ProcessusResponse transmettre(String code) {
+        Processus processus = processusRepository.findByCode(code)
+                .orElseThrow(() -> new RuntimeException("Processus introuvable : " + code));
+
+        circuit.transmettre(TypeElementCircuit.PROCESSUS, processus.getValidation());
+        Processus saved = processusRepository.save(processus);
+        notifier(saved, EtapeValidation.FORMALISATION, null);
+        return toResponse(saved);
+    }
+
+    /** Avis du CCI (pré-validation) ou du DG (validation) */
+    @Override
+    public ProcessusResponse validerAvis(String code, AvisRisqueRequest request) {
+        Processus processus = processusRepository.findByCode(code)
+                .orElseThrow(() -> new RuntimeException("Processus introuvable : " + code));
+
+        EtapeValidation depart = circuit.rendreAvis(TypeElementCircuit.PROCESSUS, processus.getValidation(), request);
+        Processus saved = processusRepository.save(processus);
+        notifier(saved, depart, request.getAvis());
+        return toResponse(saved);
+    }
+
+    private void notifier(Processus p, EtapeValidation depart, AvisRisque avis) {
+        circuit.notifier(TypeElementCircuit.PROCESSUS, p.getCode(), p.getLibelle(), p,
+                depart, avis, p.getValidation().getMotif());
     }
 
     /**
@@ -168,6 +212,6 @@ public class ProcessusServiceImpl implements ProcessusService {
                 processus.getProprietaire() != null
                         ? processus.getProprietaire().getNom()
                         : null
-        );
+        ).withValidation(processus.getValidation());
     }
 }

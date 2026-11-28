@@ -46,6 +46,21 @@ public class Agent extends Auditable {
     @Column(name = "enabled_agent")
     private Boolean enabled = true;
 
+    /**
+     * DGI : révocation définitive du compte (départ, faute...). Contrairement
+     * à la suspension (enabled=false), un compte révoqué ne peut plus être
+     * réactivé.
+     */
+    @Column(name = "revoque")
+    private Boolean revoque = false;
+
+    @Column(name = "date_statut")
+    private java.time.LocalDateTime dateStatut;
+
+    /** Motif de la dernière suspension ou révocation */
+    @Column(name = "motif_statut", length = 500)
+    private String motifStatut;
+
     @Column(name = "numeronpi_agent", length = 20)
     private String npi;
 
@@ -265,4 +280,11 @@ public class Agent extends Auditable {
         this.email = email;
         return this;
     }
+
+    public boolean isRevoque() { return Boolean.TRUE.equals(revoque); }
+    public Agent setRevoque(Boolean revoque) { this.revoque = revoque; return this; }
+    public java.time.LocalDateTime getDateStatut() { return dateStatut; }
+    public Agent setDateStatut(java.time.LocalDateTime dateStatut) { this.dateStatut = dateStatut; return this; }
+    public String getMotifStatut() { return motifStatut; }
+    public Agent setMotifStatut(String motifStatut) { this.motifStatut = motifStatut; return this; }
 }

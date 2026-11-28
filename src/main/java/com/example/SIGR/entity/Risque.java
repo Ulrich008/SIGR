@@ -37,8 +37,29 @@ public class Risque extends Auditable {
      * processus ayant plusieurs finalités, laquelle est exposée par ce
      * risque précis.
      */
-    @Column(name = "finalite", length = 500)
+    @Column(name = "finalite", length = 2000)
     private String finalite;
+
+    /**
+     * DGI (module de définition du risque) : nature du risque, pour une
+     * compréhension homogène par tous les acteurs.
+     */
+    @Column(name = "description_risque", columnDefinition = "TEXT")
+    private String description;
+
+    /** DGI : facteurs déclencheurs, séparés par « ; » comme les causes */
+    @Column(name = "facteurs_declencheurs", length = 2000)
+    private String facteursDeclencheurs;
+
+    /**
+     * DGI : catégorie de risques paramétrable (remplace le type figé
+     * TypeRisque, conservé pour compatibilité quand la catégorie en est
+     * issue).
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "id_categorie")
+    @Audited(targetAuditMode = RelationTargetAuditMode.NOT_AUDITED)
+    private CategorieRisque categorie;
 
     @Column(name = "cause_probable", length = 2000)
     private String causeProbable;
@@ -48,6 +69,24 @@ public class Risque extends Auditable {
 
     @Column(name = "bonnes_pratiques", length = 2000)
     private String bonnesPratiques;
+
+    /**
+     * Mode de calcul des scores de maîtrise (IGF 1.2). null est traité
+     * comme LINEAIRE (risques créés avant l'introduction de ce champ).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "mode_calcul_maitrise", length = 20)
+    private ModeCalculMaitrise modeCalculMaitrise = ModeCalculMaitrise.LINEAIRE;
+
+    /**
+     * Poids (en %) de chaque bonne pratique en mode PONDERE, sérialisés en
+     * JSON : { "[Prévention] libellé": 40, "[Protection] libellé": 100 }.
+     * La clé est la bonne pratique préfixée, telle que stockée dans
+     * bonnesPratiques, ce qui distingue une même pratique présente dans
+     * les deux catégories (IGF 1.3).
+     */
+    @Column(name = "poids_bonnes_pratiques", columnDefinition = "TEXT")
+    private String poidsBonnesPratiques;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "statut_risque", length = 50)
@@ -74,6 +113,21 @@ public class Risque extends Auditable {
     @Enumerated(EnumType.STRING)
     @Column(name = "etape_validation", length = 30)
     private EtapeValidation etapeValidation = EtapeValidation.FORMALISATION;
+
+    /**
+     * Risque figurant dans la cartographie définitive : posé quand le SGM
+     * (CMMR) valide le bloc global qui le contient, retiré dès que le
+     * risque ou sa dernière évaluation repasse en formulation.
+     */
+    @Column(name = "definitif")
+    private Boolean definitif = false;
+
+    @Column(name = "date_validation_definitive")
+    private java.time.LocalDateTime dateValidationDefinitive;
+
+    /** Bloc de validation globale (CMMR) ayant rendu le risque définitif */
+    @Column(name = "code_validation_globale", length = 50)
+    private String codeValidationGlobale;
 
     /**
      * Agent ayant émis le dernier avis (Validé/Différé/Rejeté) sur ce
@@ -163,6 +217,50 @@ public class Risque extends Auditable {
 
     public String getFinalite() { return finalite; }
     public Risque setFinalite(String finalite) { this.finalite = finalite; return this; }
+
+    /** DGI : un risque peut compromettre plusieurs finalités (stockées « f1; f2 ») */
+    public List<String> getFinalitesList() {
+        return decouper(finalite);
+    }
+
+    public Risque setFinalitesList(List<String> finalites) {
+        this.finalite = joindre(finalites);
+        return this;
+    }
+
+    public String getDescription() { return description; }
+    public Risque setDescription(String description) { this.description = description; return this; }
+
+    public List<String> getFacteursDeclencheursList() {
+        return decouper(facteursDeclencheurs);
+    }
+
+    public Risque setFacteursDeclencheursList(List<String> facteurs) {
+        this.facteursDeclencheurs = joindre(facteurs);
+        return this;
+    }
+
+    public CategorieRisque getCategorie() { return categorie; }
+    public Risque setCategorie(CategorieRisque categorie) { this.categorie = categorie; return this; }
+
+    private static List<String> decouper(String valeur) {
+        if (valeur == null || valeur.isBlank()) return new java.util.ArrayList<>();
+        return java.util.Arrays.stream(valeur.split(";"))
+                .map(String::trim)
+                .filter(x -> !x.isEmpty())
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
+    }
+
+    private static String joindre(List<String> valeurs) {
+        if (valeurs == null) return null;
+        List<String> propres = valeurs.stream()
+                .filter(java.util.Objects::nonNull)
+                .map(String::trim)
+                .filter(x -> !x.isEmpty())
+                .distinct()
+                .toList();
+        return propres.isEmpty() ? null : String.join("; ", propres);
+    }
 
     public String getCauseProbable() { return causeProbable; }
     public Risque setCauseProbable(String causeProbable) { this.causeProbable = causeProbable; return this; }
@@ -256,7 +354,32 @@ public class Risque extends Auditable {
     public Risque setTransmis(Boolean transmis) { this.transmis = transmis; return this; }
 
     public EtapeValidation getEtapeValidation() { return etapeValidation; }
-    public Risque setEtapeValidation(EtapeValidation etapeValidation) { this.etapeValidation = etapeValidation; return this; }
+    public Risque setEtapeValidation(EtapeValidation etapeValidation) {
+        this.etapeValidation = etapeValidation;
+        // Un risque qui repasse dans le circuit sort de la cartographie définitive
+        if (etapeValidation != EtapeValidation.VALIDEE) retirerDuDefinitif();
+        return this;
+    }
+
+    public boolean isDefinitif() { return Boolean.TRUE.equals(definitif); }
+    public java.time.LocalDateTime getDateValidationDefinitive() { return dateValidationDefinitive; }
+    public String getCodeValidationGlobale() { return codeValidationGlobale; }
+
+    /** Validation finale du CMMR : le risque entre dans la cartographie définitive */
+    public Risque marquerDefinitif(String codeBloc) {
+        this.definitif = true;
+        this.dateValidationDefinitive = java.time.LocalDateTime.now();
+        this.codeValidationGlobale = codeBloc;
+        return this;
+    }
+
+    /** Retour en formulation (risque ou évaluation modifiés) */
+    public Risque retirerDuDefinitif() {
+        this.definitif = false;
+        this.dateValidationDefinitive = null;
+        this.codeValidationGlobale = null;
+        return this;
+    }
 
     public Agent getEmetteurAvis() { return emetteurAvis; }
     public Risque setEmetteurAvis(Agent emetteurAvis) { this.emetteurAvis = emetteurAvis; return this; }
@@ -278,4 +401,41 @@ public class Risque extends Auditable {
 
     public List<PlanMitigation> getPlansMitigation() { return plansMitigation; }
     public Risque setPlansMitigation(List<PlanMitigation> plansMitigation) { this.plansMitigation = plansMitigation; return this; }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    public ModeCalculMaitrise getModeCalculMaitrise() {
+        return modeCalculMaitrise != null ? modeCalculMaitrise : ModeCalculMaitrise.LINEAIRE;
+    }
+
+    public Risque setModeCalculMaitrise(ModeCalculMaitrise modeCalculMaitrise) {
+        this.modeCalculMaitrise = modeCalculMaitrise != null ? modeCalculMaitrise : ModeCalculMaitrise.LINEAIRE;
+        return this;
+    }
+
+    public java.util.Map<String, Integer> getPoidsBonnesPratiquesMap() {
+        if (poidsBonnesPratiques == null || poidsBonnesPratiques.isBlank()) {
+            return new java.util.LinkedHashMap<>();
+        }
+        try {
+            return JSON.readValue(poidsBonnesPratiques,
+                    new com.fasterxml.jackson.core.type.TypeReference<java.util.LinkedHashMap<String, Integer>>() {});
+        } catch (Exception e) {
+            return new java.util.LinkedHashMap<>();
+        }
+    }
+
+    public Risque setPoidsBonnesPratiquesMap(java.util.Map<String, Integer> poids) {
+        if (poids == null || poids.isEmpty()) {
+            this.poidsBonnesPratiques = null;
+            return this;
+        }
+        try {
+            this.poidsBonnesPratiques = JSON.writeValueAsString(poids);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Pondérations des bonnes pratiques invalides");
+        }
+        return this;
+    }
 }

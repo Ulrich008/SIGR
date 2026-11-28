@@ -18,4 +18,10 @@ public interface RisqueRepository extends JpaRepository<Risque, String> {
     Optional<Risque> findByLibelleIgnoreCase(String libelle);
 
     long countByProcessus_Unite_Code(String codeUnite);
+
+    /** IGF 2.3 : périmètre d'un ministère pour la consolidation du CCI */
+    java.util.List<Risque> findByProcessus_Unite_Ministere_Code(String codeMinistere);
+
+    /** DGI : nombre de risques rattachés à une catégorie */
+    long countByCategorie_Code(String codeCategorie);
 }
