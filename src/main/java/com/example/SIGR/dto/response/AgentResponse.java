@@ -192,4 +192,29 @@ public class AgentResponse {
     public String getEmail() {
         return email;
     }
+
+    // ================= DGI : statut du compte =================
+
+    private boolean revoque;
+    private String motifStatut;
+    private java.time.LocalDateTime dateStatut;
+
+    public AgentResponse withStatut(boolean revoque, String motifStatut, java.time.LocalDateTime dateStatut) {
+        this.revoque = revoque;
+        this.motifStatut = motifStatut;
+        this.dateStatut = dateStatut;
+        return this;
+    }
+
+    /** DGI : retire les données personnelles pour un appelant non administrateur */
+    public void masquerDonneesPersonnelles() {
+        this.npi = null;
+        this.dateNaissance = null;
+        this.email = null;
+        this.motifStatut = null;
+    }
+
+    public boolean isRevoque() { return revoque; }
+    public String getMotifStatut() { return motifStatut; }
+    public java.time.LocalDateTime getDateStatut() { return dateStatut; }
 }

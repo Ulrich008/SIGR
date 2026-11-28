@@ -14,6 +14,9 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
 
     Optional<Evaluation> findByCode(String code);
 
+    /** Dernière évaluation d'un risque (API externe SIGCRAI) */
+    Optional<Evaluation> findFirstByRisqueOrderByCreatedAtDesc(com.example.SIGR.entity.Risque risque);
+
     boolean existsByCode(String code);
 
     boolean existsByRisque_Code(String codeRisque);
@@ -63,7 +66,10 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
         e.dateFin,
         r.bonnesPratiques,
 
-        ag.nom
+        ag.nom,
+
+        cat.code,
+        cat.libelle
 
     )
     FROM Evaluation e
@@ -71,7 +77,10 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
     JOIN r.processus p
     JOIN p.unite ua
     LEFT JOIN e.evaluePar ag
+    LEFT JOIN r.categorie cat
     WHERE (:annee IS NULL OR YEAR(r.dateIdentification) = :annee)
+    AND r.definitif = true
+    AND e.createdAt = (SELECT MAX(e2.createdAt) FROM Evaluation e2 WHERE e2.risque = r)
 """)
 
     List<CartographieRisqueDetailResponse> findCartographieRisquesDetail(@Param("annee") Integer annee);
@@ -118,7 +127,10 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
         e.dateFin,
         r.bonnesPratiques,
 
-        ag.nom
+        ag.nom,
+
+        cat.code,
+        cat.libelle
 
     )
     FROM Evaluation e
@@ -126,8 +138,11 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
     JOIN r.processus p
     JOIN p.unite ua
     LEFT JOIN e.evaluePar ag
+    LEFT JOIN r.categorie cat
     WHERE ua.code = :codeUnite
     AND (:annee IS NULL OR YEAR(r.dateIdentification) = :annee)
+    AND r.definitif = true
+    AND e.createdAt = (SELECT MAX(e2.createdAt) FROM Evaluation e2 WHERE e2.risque = r)
 """)
 
     List<CartographieRisqueDetailResponse> findCartographieRisquesDetailByUnite(

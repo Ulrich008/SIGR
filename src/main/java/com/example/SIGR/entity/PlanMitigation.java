@@ -58,6 +58,19 @@ public class PlanMitigation extends Auditable {
     @OneToMany(mappedBy = "planMitigation")
     private List<Action> actions;
 
+
+    /** Circuit de validation (IGF 2.3) : Manager -> CCI -> DG */
+    @Embedded
+    private EtatValidation validation = new EtatValidation();
+
+    /** Hibernate rend null un embeddable dont toutes les colonnes sont NULL */
+    public EtatValidation getValidation() {
+        if (validation == null) {
+            validation = new EtatValidation();
+        }
+        return validation;
+    }
+
     // ===================== GETTERS / SETTERS =====================
 
     public String getId() {

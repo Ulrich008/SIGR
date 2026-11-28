@@ -25,7 +25,7 @@ public class ActionRequest {
     private StatutAction statut;
 
 
-    @NotBlank(message = "Le code du plan est obligatoire")
+    /** Facultatif : le plan peut être généré plus tard à partir des actions */
     private String codePlan;
 
     @NotBlank(message = "Le code du risque est obligatoire")
@@ -37,7 +37,14 @@ public class ActionRequest {
     @NotBlank(message = "Le matricule du responsable est obligatoire")
     private String matriculeResponsable;
 
-    private Double coutEstimatif;
+    /** Budget prévu en FCFA (facultatif, IGF 1.5) */
+    @jakarta.validation.constraints.PositiveOrZero(message = "Le coût estimatif ne peut pas être négatif")
+    private java.math.BigDecimal coutEstimatif;
+
+    /** Budget inscrit au PTA (IGF 1.5) */
+    private Boolean inscritPta;
+
+
 
     public List<String> getLibelles() {
         return libelles;
@@ -111,12 +118,21 @@ public class ActionRequest {
         return this;
     }
 
-    public Double getCoutEstimatif() {
+    public java.math.BigDecimal getCoutEstimatif() {
         return coutEstimatif;
     }
 
-    public ActionRequest setCoutEstimatif(Double coutEstimatif) {
+    public ActionRequest setCoutEstimatif(java.math.BigDecimal coutEstimatif) {
         this.coutEstimatif = coutEstimatif;
+        return this;
+    }
+
+    public Boolean getInscritPta() {
+        return inscritPta;
+    }
+
+    public ActionRequest setInscritPta(Boolean inscritPta) {
+        this.inscritPta = inscritPta;
         return this;
     }
 }

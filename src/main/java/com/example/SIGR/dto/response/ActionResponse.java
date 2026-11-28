@@ -23,7 +23,9 @@ public class ActionResponse {
 
     private String matriculeResponsable;
     private String nomResponsable;
-    private Double coutEstimatif;
+    private java.math.BigDecimal coutEstimatif;
+    private Boolean inscritPta;
+    private boolean incidenceFinanciere;
 
     public ActionResponse(
             String code,
@@ -35,8 +37,7 @@ public class ActionResponse {
             String codeRisque,
             String bonnePratique,
             String matriculeResponsable,
-            String nomResponsable,
-            Double coutEstimatif
+            String nomResponsable
     ) {
         this.code = code;
         this.libelles = libelles;
@@ -48,7 +49,6 @@ public class ActionResponse {
         this.bonnePratique = bonnePratique;
         this.matriculeResponsable = matriculeResponsable;
         this.nomResponsable = nomResponsable;
-        this.coutEstimatif = coutEstimatif;
     }
 
     // ================= GETTERS =================
@@ -93,7 +93,30 @@ public class ActionResponse {
         return nomResponsable;
     }
 
-    public Double getCoutEstimatif() {
+    public java.math.BigDecimal getCoutEstimatif() {
         return coutEstimatif;
+    }
+
+    public ActionResponse setCoutEstimatif(java.math.BigDecimal coutEstimatif) {
+        this.coutEstimatif = coutEstimatif;
+        return this;
+    }
+
+    public Boolean getInscritPta() {
+        return inscritPta;
+    }
+
+    public ActionResponse setInscritPta(Boolean inscritPta) {
+        this.inscritPta = inscritPta;
+        return this;
+    }
+
+    public boolean isIncidenceFinanciere() {
+        return incidenceFinanciere;
+    }
+
+    public ActionResponse setIncidenceFinanciere(boolean incidenceFinanciere) {
+        this.incidenceFinanciere = incidenceFinanciere;
+        return this;
     }
 }

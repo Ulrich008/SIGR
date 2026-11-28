@@ -214,19 +214,16 @@ public class RisqueController {
     /**
      * ================= TRANSMETTRE =================
      *
-     * Relaie le dossier à l'étape suivante du circuit (sans avis) :
-     * - CORRESPONDANT_RISQUE / MANAGER_RISQUE : fait entrer le dossier dans
-     *   le circuit (Formalisation -> Manager Risque).
-     * - MANAGER_RISQUE : relaie vers le CCI, ou renvoie au Correspondant
-     *   pour correction après un différé du Responsable/CMMR.
-     * - CCI : relaie vers le Responsable puis, une fois son visa obtenu,
-     *   vers le CMMR.
+     * MANAGER_RISQUE : transmet au CCI, pour pré-validation, un risque
+     * formulé (ou corrigé après un différé / rejet). Circuit IGF 2.3 :
+     * Manager Risque -> CCI (pré-validation) -> Responsable Risque / DG
+     * (validation) -> Validé.
      */
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE', 'CORRESPONDANT_RISQUE', 'CCI')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE')")
     @PatchMapping("/{code}/transmettre")
     @Operation(
-            summary = "Transmettre un risque à l'étape suivante du circuit de validation",
-            description = "Relaie le risque à l'étape suivante du circuit (Formalisation -> Manager Risque -> CCI -> Responsable -> CCI -> CMMR), sans avis."
+            summary = "Transmettre un risque au CCI pour pré-validation",
+            description = "Le Manager Risque fait entrer un risque en formulation dans le circuit : Manager Risque -> CCI -> Responsable Risque (DG) -> Validé. Le processus du risque doit être validé."
     )
     public ResponseEntity<RisqueResponse> transmettre(
 
@@ -245,24 +242,21 @@ public class RisqueController {
     /**
      * ================= VALIDER / DIFFÉRER / REJETER =================
      *
-     * RESPONSABLE_RISQUES, CMMR :
-     * - Seuls profils qui se prononcent réellement sur le risque (avis +
-     *   motif) sans pouvoir en modifier le contenu — le CCI et le Manager
-     *   Risque ne font que relayer (voir transmettre()). Chacun ne peut
-     *   agir que sur les dossiers actuellement à sa propre étape (vérifié
-     *   en service).
+     * CCI (pré-validation) et RESPONSABLE_RISQUES / DG (validation) :
+     * chacun ne peut se prononcer que sur les risques à sa propre étape
+     * (vérifié en service), sans en modifier le contenu.
      */
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'RESPONSABLE_RISQUES', 'CMMR')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'CCI', 'RESPONSABLE_RISQUES')")
     @PatchMapping("/{code}/avis")
     @Operation(
             summary = "Valider, différer ou rejeter un risque",
             description = """
-                    Enregistre l'avis porté sur un risque (Valider, Différer,
-                    Rejeter) ainsi que son motif éventuel, sans modifier le
-                    contenu du risque. Le motif est obligatoire en cas de
-                    différé ou de rejet. Fait avancer le dossier (Responsable
-                    -> CCI -> CMMR -> Validée) ou le renvoie à Manager Risque
-                    en cas de différé.
+                    Avis du CCI (pré-validation) ou du Responsable Risque / DG
+                    (validation), avec motif obligatoire en cas de différé ou
+                    de rejet. Valider fait avancer le risque (CCI -> DG ->
+                    Validé) ; différer ou rejeter le renvoie en formulation
+                    chez le Manager Risque. Le CCI et le Manager Risque sont
+                    notifiés de chaque décision.
                     """
     )
     public ResponseEntity<RisqueResponse> validerAvis(

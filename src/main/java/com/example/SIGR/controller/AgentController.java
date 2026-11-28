@@ -50,11 +50,14 @@ import java.util.List;
 public class AgentController {
 
     private final AgentService agentService;
+    private final com.example.SIGR.services.JournalSecuriteService journalSecuriteService;
 
     public AgentController(
-            AgentService agentService
+            AgentService agentService,
+            com.example.SIGR.services.JournalSecuriteService journalSecuriteService
     ) {
         this.agentService = agentService;
+        this.journalSecuriteService = journalSecuriteService;
     }
 
     /**
@@ -509,6 +512,9 @@ public class AgentController {
             )
             @RequestParam Boolean enabled,
 
+            @Parameter(description = "Motif de la suspension (facultatif)")
+            @RequestParam(required = false) String motif,
+
             Authentication authentication
     ) {
 
@@ -527,9 +533,35 @@ public class AgentController {
         return ResponseEntity.ok(
                 agentService.changeStatus(
                         matricule,
-                        enabled
+                        enabled,
+                        motif
                 )
         );
+    }
+
+    /**
+     * ================= DGI : RÉVOCATION =================
+     */
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @PatchMapping("/{matricule}/revoquer")
+    @Operation(summary = "Révoquer définitivement un compte",
+            description = "Le compte est désactivé et ne peut plus être réactivé. Motif obligatoire, tracé au journal de sécurité.")
+    public ResponseEntity<AgentResponse> revoquer(@PathVariable String matricule,
+                                                  @RequestBody java.util.Map<String, String> body) {
+        return ResponseEntity.ok(agentService.revoquer(matricule, body.get("motif")));
+    }
+
+    /**
+     * ================= DGI : HISTORIQUE DES HABILITATIONS =================
+     */
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @GetMapping("/{matricule}/historique-habilitations")
+    @Operation(summary = "Historique des habilitations d'un compte (auteur, date, nature)")
+    public ResponseEntity<org.springframework.data.domain.Page<com.example.SIGR.entity.JournalSecurite>> historique(
+            @PathVariable String matricule,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int taille) {
+        return ResponseEntity.ok(journalSecuriteService.historiqueHabilitations(matricule, page, taille));
     }
 
     /**

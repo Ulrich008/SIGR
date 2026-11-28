@@ -20,6 +20,8 @@ public class RisqueResponse {
     private List<String> causeProbable;
     private List<String> consequenceProbable;
     private List<String> bonnesPratiques;
+    private com.example.SIGR.entity.ModeCalculMaitrise modeCalculMaitrise;
+    private java.util.Map<String, Integer> poidsBonnesPratiques;
 
     private StatutRisque statut;
 
@@ -216,4 +218,59 @@ public class RisqueResponse {
     public LocalDateTime getDateDecisionSuivi() {
         return dateDecisionSuivi;
     }
+
+    public com.example.SIGR.entity.ModeCalculMaitrise getModeCalculMaitrise() {
+        return modeCalculMaitrise;
+    }
+
+    public RisqueResponse setModeCalculMaitrise(com.example.SIGR.entity.ModeCalculMaitrise modeCalculMaitrise) {
+        this.modeCalculMaitrise = modeCalculMaitrise;
+        return this;
+    }
+
+    public java.util.Map<String, Integer> getPoidsBonnesPratiques() {
+        return poidsBonnesPratiques;
+    }
+
+    public RisqueResponse setPoidsBonnesPratiques(java.util.Map<String, Integer> poidsBonnesPratiques) {
+        this.poidsBonnesPratiques = poidsBonnesPratiques;
+        return this;
+    }
+
+    // ================= DGI : définition et catégorie =================
+
+    private List<String> finalites;
+    private String description;
+    private List<String> facteursDeclencheurs;
+    private String codeCategorie;
+    private String libelleCategorie;
+
+    /** Cartographie définitive : risque validé par le SGM (CMMR) dans le bloc global */
+    private boolean definitif;
+    private java.time.LocalDateTime dateValidationDefinitive;
+    private String codeValidationGlobale;
+
+    public RisqueResponse withDefinition(com.example.SIGR.entity.Risque r) {
+        this.definitif = r.isDefinitif();
+        this.dateValidationDefinitive = r.getDateValidationDefinitive();
+        this.codeValidationGlobale = r.getCodeValidationGlobale();
+        this.finalites = r.getFinalitesList();
+        this.description = r.getDescription();
+        this.facteursDeclencheurs = r.getFacteursDeclencheursList();
+        if (r.getCategorie() != null) {
+            this.codeCategorie = r.getCategorie().getCode();
+            this.libelleCategorie = r.getCategorie().getLibelle();
+        }
+        return this;
+    }
+
+    public List<String> getFinalites() { return finalites; }
+    public String getDescription() { return description; }
+    public List<String> getFacteursDeclencheurs() { return facteursDeclencheurs; }
+    public String getCodeCategorie() { return codeCategorie; }
+    public String getLibelleCategorie() { return libelleCategorie; }
+
+    public boolean isDefinitif() { return definitif; }
+    public java.time.LocalDateTime getDateValidationDefinitive() { return dateValidationDefinitive; }
+    public String getCodeValidationGlobale() { return codeValidationGlobale; }
 }

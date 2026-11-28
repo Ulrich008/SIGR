@@ -2,7 +2,9 @@ package com.example.SIGR.config;
 
 import com.example.SIGR.security.CustomAccessDeniedHandler;
 import com.example.SIGR.security.JwtAuthenticationEntryPoint;
+import com.example.SIGR.security.ApiKeyAuthenticationFilter;
 import com.example.SIGR.security.JwtAuthenticationFilter;
+import org.springframework.beans.factory.annotation.Value;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -36,11 +38,16 @@ public class SecurityConfig {
 
     private final CustomAccessDeniedHandler customAccessDeniedHandler;
 
+    /** Clé d'API du logiciel d'audit SIGCRAI (IGF 2.4) ; vide = API externe fermée */
+    private final String cleApiSigcrai;
+
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
             JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint,
-            CustomAccessDeniedHandler customAccessDeniedHandler
+            CustomAccessDeniedHandler customAccessDeniedHandler,
+            @Value("${app.sigcrai.api-key:}") String cleApiSigcrai
     ) {
+        this.cleApiSigcrai = cleApiSigcrai;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.jwtAuthenticationEntryPoint = jwtAuthenticationEntryPoint;
         this.customAccessDeniedHandler = customAccessDeniedHandler;
@@ -171,6 +178,12 @@ public class SecurityConfig {
                                 "/**"
                         ).permitAll()
 
+                        // ================= API EXTERNE SIGCRAI (IGF 2.4) =================
+
+                        .requestMatchers(
+                                "/api/externe/**"
+                        ).hasAuthority(ApiKeyAuthenticationFilter.AUTORITE)
+
                         // ================= ROUTES PROTÉGÉES =================
 
                         .anyRequest().authenticated()
@@ -182,6 +195,14 @@ public class SecurityConfig {
                 .addFilterBefore(
                         jwtAuthenticationFilter,
                         UsernamePasswordAuthenticationFilter.class
+                )
+
+                /**
+                 * Filtre clé d'API (uniquement /api/externe/**)
+                 */
+                .addFilterBefore(
+                        new ApiKeyAuthenticationFilter(cleApiSigcrai),
+                        JwtAuthenticationFilter.class
                 );
 
         return http.build();

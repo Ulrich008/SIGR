@@ -73,6 +73,16 @@ public class AuthController {
     }
 
     /**
+     * ================= RENOUVELLEMENT DU JETON (DGI) =================
+     */
+    @PostMapping("/renouveler")
+    @Operation(summary = "Renouveler le jeton de l'agent connecté",
+            description = "Appelé par le frontend tant que l'utilisateur est actif, pour qu'une saisie longue ne soit pas interrompue.")
+    public ResponseEntity<LoginResponse> renouveler() {
+        return ResponseEntity.ok(authService.renouveler());
+    }
+
+    /**
      * ================= MOT DE PASSE OUBLIÉ =================
      *
      * Réponse volontairement identique que le matricule existe ou non, et

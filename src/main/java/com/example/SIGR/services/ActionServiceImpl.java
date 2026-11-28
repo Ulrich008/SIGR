@@ -8,6 +8,8 @@ import com.example.SIGR.entity.PlanMitigation;
 import com.example.SIGR.repository.ActionRepository;
 import com.example.SIGR.repository.AgentRepository;
 import com.example.SIGR.repository.PlanMitigationRepository;
+import com.example.SIGR.repository.RisqueRepository;
+import com.example.SIGR.entity.Risque;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -20,13 +22,16 @@ public class ActionServiceImpl implements ActionService {
     private final PlanMitigationRepository planMitigationRepository;
     private final AgentRepository agentRepository;
     private final PlanMitigationService planMitigationService;
+    private final RisqueRepository risqueRepository;
 
     public ActionServiceImpl(
             ActionRepository actionRepository,
             PlanMitigationRepository planMitigationRepository,
             AgentRepository agentRepository,
-            PlanMitigationService planMitigationService
+            PlanMitigationService planMitigationService,
+            RisqueRepository risqueRepository
     ) {
+        this.risqueRepository = risqueRepository;
         this.actionRepository = actionRepository;
         this.planMitigationRepository = planMitigationRepository;
         this.agentRepository = agentRepository;
@@ -41,17 +46,24 @@ public class ActionServiceImpl implements ActionService {
             throw new RuntimeException("Date de fin invalide");
         }
 
-        PlanMitigation plan = planMitigationRepository.findByCode(request.getCodePlan())
-                .orElseThrow(() -> new RuntimeException("Plan introuvable : " + request.getCodePlan()));
+        // Le plan est facultatif : il est normalement généré ensuite à partir
+        // des actions choisies (Plans de mitigation › Générer un plan).
+        PlanMitigation plan = planFacultatif(request.getCodePlan());
+
+        Risque risque = risqueRepository.findByCode(request.getCodeRisque())
+                .orElseThrow(() -> new RuntimeException("Risque introuvable : " + request.getCodeRisque()));
 
         Agent responsable = agentRepository.findByMatricule(request.getMatriculeResponsable())
                 .orElseThrow(() -> new RuntimeException("Agent introuvable : " + request.getMatriculeResponsable()));
 
+        // IGF 2.3 : ajouter une action modifie la planification du plan
+        planMitigationService.preparerModificationPlanification(plan);
+
         // ================= GENERATION CODE AUTO =================
-        // Format : A_R_<sigleUA><séquence sur 3 chiffres>, séquence propre à l'UA
-        // du PREMIER risque du plan (représentatif, cf. PlanMitigationServiceImpl).
-        String sigleUnite = plan.getRisques().get(0).getProcessus().getUnite().getCode();
-        long count = actionRepository.countByPlanMitigation_Risque_Processus_Unite_Code(sigleUnite) + 1;
+        // Format : A_R_<sigleUA><séquence sur 3 chiffres>, séquence propre à
+        // l'UA du risque traité par l'action.
+        String sigleUnite = risque.getProcessus().getUnite().getCode();
+        long count = actionRepository.countByCodeStartingWith("A_R_" + sigleUnite) + 1;
 
         String code = "A_R_" + sigleUnite + String.format("%03d", count);
 
@@ -68,14 +80,24 @@ public class ActionServiceImpl implements ActionService {
                 .setDateDebut(request.getDateDebut())
                 .setDateFin(request.getDateFin())
                 .setStatut(request.getStatut())
+                .setCoutEstimatif(request.getCoutEstimatif())
+                .setInscritPta(request.getInscritPta())
                 .setPlanMitigation(plan)
-                .setResponsable(responsable)
-                .setCoutEstimatif(request.getCoutEstimatif());
+                .setResponsable(responsable);
 
         Action saved = actionRepository.save(action);
-        planMitigationService.recalculerStatut(plan.getCode());
+        if (plan != null) {
+            planMitigationService.recalculerStatut(plan.getCode());
+        }
 
         return toResponse(saved);
+    }
+
+    /** Plan indiqué dans la requête ; null si aucun */
+    private PlanMitigation planFacultatif(String codePlan) {
+        if (codePlan == null || codePlan.isBlank()) return null;
+        return planMitigationRepository.findByCode(codePlan)
+                .orElseThrow(() -> new RuntimeException("Plan introuvable : " + codePlan));
     }
 
     // ================= GET BY CODE =================
@@ -113,11 +135,24 @@ public class ActionServiceImpl implements ActionService {
                 ? action.getPlanMitigation().getCode()
                 : null;
 
-        PlanMitigation plan = planMitigationRepository.findByCode(request.getCodePlan())
-                .orElseThrow(() -> new RuntimeException("Plan introuvable : " + request.getCodePlan()));
+        // Sans plan dans la requête, l'action garde son plan actuel : le
+        // rattachement se gère depuis la génération du plan.
+        PlanMitigation plan = request.getCodePlan() == null || request.getCodePlan().isBlank()
+                ? action.getPlanMitigation()
+                : planFacultatif(request.getCodePlan());
 
         Agent responsable = agentRepository.findByMatricule(request.getMatriculeResponsable())
                 .orElseThrow(() -> new RuntimeException("Agent introuvable : " + request.getMatriculeResponsable()));
+
+        // IGF 2.3 : seule la planification (libellé, délais, coût,
+        // responsable, plan...) est soumise au circuit ; le suivi
+        // d'exécution (statut, inscription au PTA) reste toujours possible.
+        if (planificationModifiee(action, request, plan, responsable)) {
+            planMitigationService.preparerModificationPlanification(action.getPlanMitigation());
+            if (plan != null && (action.getPlanMitigation() == null || !action.getPlanMitigation().getCode().equals(plan.getCode()))) {
+                planMitigationService.preparerModificationPlanification(plan);
+            }
+        }
 
         action.setLibelles(request.getLibelles())
                 .setCodeRisque(request.getCodeRisque())
@@ -125,14 +160,17 @@ public class ActionServiceImpl implements ActionService {
                 .setDateDebut(request.getDateDebut())
                 .setDateFin(request.getDateFin())
                 .setStatut(request.getStatut())
+                .setCoutEstimatif(request.getCoutEstimatif())
+                .setInscritPta(request.getInscritPta())
                 .setPlanMitigation(plan)
-                .setResponsable(responsable)
-                .setCoutEstimatif(request.getCoutEstimatif());
+                .setResponsable(responsable);
 
         Action saved = actionRepository.save(action);
 
-        planMitigationService.recalculerStatut(plan.getCode());
-        if (ancienCodePlan != null && !ancienCodePlan.equals(plan.getCode())) {
+        if (plan != null) {
+            planMitigationService.recalculerStatut(plan.getCode());
+        }
+        if (ancienCodePlan != null && (plan == null || !ancienCodePlan.equals(plan.getCode()))) {
             planMitigationService.recalculerStatut(ancienCodePlan);
         }
 
@@ -150,6 +188,7 @@ public class ActionServiceImpl implements ActionService {
                 ? action.getPlanMitigation().getCode()
                 : null;
 
+        planMitigationService.preparerModificationPlanification(action.getPlanMitigation());
         actionRepository.delete(action);
 
         if (codePlan != null) {
@@ -158,20 +197,62 @@ public class ActionServiceImpl implements ActionService {
     }
 
     // ================= MAPPER =================
+/**
+     * Vrai si la requête change la planification de l'action (et non
+     * seulement son suivi d'exécution : statut, inscription au PTA).
+     */
+    private boolean planificationModifiee(Action action, ActionRequest request,
+                                          PlanMitigation plan, Agent responsable) {
+        java.math.BigDecimal ancienCout = action.getCoutEstimatif();
+        java.math.BigDecimal nouveauCout = request.getCoutEstimatif();
+        boolean coutModifie = ancienCout == null
+                ? nouveauCout != null
+                : nouveauCout == null || ancienCout.compareTo(nouveauCout) != 0;
+
+        return coutModifie
+                || !action.getLibelles().equals(normaliser(request.getLibelles()))
+                || !java.util.Objects.equals(videVersNull(action.getCodeRisque()), videVersNull(request.getCodeRisque()))
+                || !java.util.Objects.equals(videVersNull(action.getBonnePratique()), videVersNull(request.getBonnePratique()))
+                || !java.util.Objects.equals(action.getDateDebut(), request.getDateDebut())
+                || !java.util.Objects.equals(action.getDateFin(), request.getDateFin())
+                || !java.util.Objects.equals(
+                        action.getPlanMitigation() == null ? null : action.getPlanMitigation().getCode(),
+                        plan == null ? null : plan.getCode())
+                || action.getResponsable() == null
+                || !action.getResponsable().getMatricule().equals(responsable.getMatricule());
+    }
+
+        private static List<String> normaliser(List<String> libelles) {
+        if (libelles == null) return List.of();
+        return libelles.stream()
+                .filter(java.util.Objects::nonNull)
+                .map(String::trim)
+                .filter(l -> !l.isEmpty())
+                .collect(Collectors.toList());
+    }
+
+    private static String videVersNull(String valeur) {
+        return valeur == null || valeur.isBlank() ? null : valeur.trim();
+    }
+
     private ActionResponse toResponse(Action action) {
 
-        return new ActionResponse(
+        ActionResponse response = new ActionResponse(
                 action.getCode(),
                 action.getLibelles(),
                 action.getDateDebut(),
                 action.getDateFin(),
                 action.getStatut(),
-                action.getPlanMitigation().getCode(),
+                action.getPlanMitigation() != null ? action.getPlanMitigation().getCode() : null,
                 action.getCodeRisque(),
                 action.getBonnePratique(),
                 action.getResponsable().getMatricule(),
-                action.getResponsable().getNom(),
-                action.getCoutEstimatif()
+                action.getResponsable().getNom()
         );
+
+        return response
+                .setCoutEstimatif(action.getCoutEstimatif())
+                .setInscritPta(action.getInscritPta())
+                .setIncidenceFinanciere(action.isIncidenceFinanciere());
     }
 }

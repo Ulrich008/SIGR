@@ -31,10 +31,38 @@ public interface NotificationRepository extends JpaRepository<Notification, Stri
     List<Notification> findByDestinataire_MatriculeAndLuFalse(String matricule);
 
     /**
+     * Marque comme lues les notifications non lues d'un élément pour les
+     * types donnés (ex. « en attente de validation » d'un risque qui vient
+     * d'être traité) : elles ne correspondent plus à une action à faire.
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Query("""
+            UPDATE Notification n
+            SET n.lu = true, n.dateLecture = :maintenant
+            WHERE n.codeElement = :codeElement
+              AND n.type IN :types
+              AND n.lu = false
+            """)
+    int marquerLuesParElementEtTypes(
+            @org.springframework.data.repository.query.Param("codeElement") String codeElement,
+            @org.springframework.data.repository.query.Param("types") java.util.Collection<TypeNotification> types,
+            @org.springframework.data.repository.query.Param("maintenant") java.time.LocalDateTime maintenant
+    );
+
+    /**
      * Purge les notifications d'un agent avant sa suppression : la colonne
      * matricule_destinataire est NOT NULL sans ON DELETE CASCADE, donc
      * supprimer un agent ayant déjà reçu une notification serait sinon
      * toujours rejeté par la contrainte de clé étrangère.
      */
     void deleteByDestinataire_Matricule(String matricule);
+
+    /** DGI : une notification de ce type a-t-elle déjà été émise (lue ou non) depuis cette date ? */
+    boolean existsByDestinataire_MatriculeAndTypeAndCodeElementAndDateAlerteAfter(
+            String matricule, com.example.SIGR.entity.TypeNotification type, String codeElement,
+            java.time.LocalDateTime depuis);
+
+    long countByDestinataire_MatriculeAndTypeAndCodeElement(
+            String matricule, com.example.SIGR.entity.TypeNotification type, String codeElement);
 }

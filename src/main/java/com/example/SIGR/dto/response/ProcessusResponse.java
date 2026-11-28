@@ -75,4 +75,27 @@ public class ProcessusResponse {
     public String getNomProprietaire() {
         return nomProprietaire;
     }
+
+    // ================= CIRCUIT DE VALIDATION (IGF 2.3) =================
+
+    private com.example.SIGR.entity.EtapeValidation etapeValidation;
+    private com.example.SIGR.entity.AvisRisque avisValidation;
+    private String motifValidation;
+    private String emetteurAvis;
+    private java.time.LocalDateTime dateDerniereEtape;
+
+    public ProcessusResponse withValidation(com.example.SIGR.entity.EtatValidation etat) {
+        this.etapeValidation = etat.getEtape();
+        this.avisValidation = etat.getAvis();
+        this.motifValidation = etat.getMotif();
+        this.emetteurAvis = etat.getMatriculeEmetteurAvis();
+        this.dateDerniereEtape = etat.getDateDerniereEtape();
+        return this;
+    }
+
+    public com.example.SIGR.entity.EtapeValidation getEtapeValidation() { return etapeValidation; }
+    public com.example.SIGR.entity.AvisRisque getAvisValidation() { return avisValidation; }
+    public String getMotifValidation() { return motifValidation; }
+    public String getEmetteurAvis() { return emetteurAvis; }
+    public java.time.LocalDateTime getDateDerniereEtape() { return dateDerniereEtape; }
 }

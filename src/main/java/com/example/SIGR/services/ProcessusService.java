@@ -16,4 +16,10 @@ public interface ProcessusService {
     ProcessusResponse updateByCode(String code, ProcessusRequest request);
 
     void deleteByCode(String code);
+
+    /** IGF 2.3 : transmission au CCI par le Manager Risque */
+    ProcessusResponse transmettre(String code);
+
+    /** IGF 2.3 : avis du CCI ou du DG */
+    ProcessusResponse validerAvis(String code, com.example.SIGR.dto.request.AvisRisqueRequest request);
 }

@@ -89,7 +89,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         userDetailsService
                                 .loadUserByUsername(matricule);
 
-                if (jwtService.isTokenValid(token)) {
+                // Compte suspendu ou révoqué : le jeton en cours n'est plus accepté (DGI)
+                if (userDetails.isEnabled() && jwtService.isTokenValid(token)) {
 
                     UsernamePasswordAuthenticationToken authToken =
                             new UsernamePasswordAuthenticationToken(

@@ -26,7 +26,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
         // ensuite par Spring Boot) n'existe — le filtre ne s'applique
         // alors jamais.
         registry.addInterceptor(ministereInterceptor)
-                .excludePathPatterns("/api/auth/**", "/swagger-ui/**", "/v3/api-docs/**")
+                // /api/externe/** (SIGCRAI) : pas d'utilisateur agent, donc pas de
+                // ministère ; le filtrage éventuel est explicite dans
+                // ExterneSigcraiService.
+                .excludePathPatterns("/api/auth/**", "/swagger-ui/**", "/v3/api-docs/**", "/api/externe/**")
                 .order(Ordered.LOWEST_PRECEDENCE);
     }
 }

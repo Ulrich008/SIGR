@@ -22,6 +22,7 @@ public interface ActionRepository extends JpaRepository<Action, String> {
 
     List<Action> findByCodeRisque(String codeRisque);
 
-    @Query("SELECT COUNT(DISTINCT a) FROM Action a JOIN a.planMitigation.risques r WHERE r.processus.unite.code = :codeUnite")
-    long countByPlanMitigation_Risque_Processus_Unite_Code(@Param("codeUnite") String codeUnite);
+    long countByCodeStartingWith(String prefixe);
+
+    List<Action> findByCodeIn(java.util.Collection<String> codes);
 }

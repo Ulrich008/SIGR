@@ -23,4 +23,8 @@ public interface IndicateurPerformanceRepository extends JpaRepository<Indicateu
     List<IndicateurPerformance> findByRisque_Code(String codeRisque);
 
     long countByProcessus_Unite_Code(String codeUnite);
+
+    List<IndicateurPerformance> findByCodeIn(java.util.Collection<String> codes);
+
+    List<IndicateurPerformance> findByPlanMitigation(com.example.SIGR.entity.PlanMitigation plan);
 }

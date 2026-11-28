@@ -183,4 +183,34 @@ public class ProcessusController {
                 .noContent()
                 .build();
     }
+
+    // ================= CIRCUIT DE VALIDATION (IGF 2.3) =================
+
+    /** MANAGER_RISQUE : transmet un processus au CCI pour pré-validation */
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE')")
+    @PatchMapping("/{code}/transmettre")
+    @Operation(
+            summary = "Transmettre un processus au CCI pour pré-validation",
+            description = "Circuit IGF 2.3 : Manager Risque -> CCI (pré-validation) -> Responsable Risque / DG (validation) -> Validé."
+    )
+    public ResponseEntity<ProcessusResponse> transmettre(@PathVariable String code) {
+        return ResponseEntity.ok(processusService.transmettre(code));
+    }
+
+    /**
+     * CCI (pré-validation) ou RESPONSABLE_RISQUES / DG (validation) :
+     * Valider, Différer ou Rejeter (motif obligatoire pour les deux derniers).
+     */
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'CCI', 'RESPONSABLE_RISQUES')")
+    @PatchMapping("/{code}/avis")
+    @Operation(
+            summary = "Valider, différer ou rejeter un processus",
+            description = "Valider fait avancer (CCI -> DG -> Validé) ; différer ou rejeter renvoie en formulation chez le Manager Risque. Le CCI et le Manager Risque sont notifiés."
+    )
+    public ResponseEntity<ProcessusResponse> validerAvis(
+            @PathVariable String code,
+            @Valid @RequestBody com.example.SIGR.dto.request.AvisRisqueRequest request
+    ) {
+        return ResponseEntity.ok(processusService.validerAvis(code, request));
+    }
 }

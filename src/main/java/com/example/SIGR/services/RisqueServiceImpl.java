@@ -36,6 +36,8 @@ public class RisqueServiceImpl implements RisqueService {
     private final CartographieRisquesRepository cartographieRepository;
     private final AgentRepository agentRepository;
     private final EvaluationRepository evaluationRepository;
+    private final NotificationService notificationService;
+    private final CategorieRisqueService categorieRisqueService;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -45,8 +47,12 @@ public class RisqueServiceImpl implements RisqueService {
             ProcessusRepository processusRepository,
             CartographieRisquesRepository cartographieRepository,
             AgentRepository agentRepository,
-            EvaluationRepository evaluationRepository
+            EvaluationRepository evaluationRepository,
+            NotificationService notificationService,
+            CategorieRisqueService categorieRisqueService
     ) {
+        this.notificationService = notificationService;
+        this.categorieRisqueService = categorieRisqueService;
         this.risqueRepository = risqueRepository;
         this.processusRepository = processusRepository;
         this.cartographieRepository = cartographieRepository;
@@ -88,7 +94,7 @@ public class RisqueServiceImpl implements RisqueService {
 
         // ================= FINALITE =================
 
-        verifierFinaliteAppartientAuProcessus(processus, request.getFinalite());
+        verifierFinalitesAppartiennentAuProcessus(processus, request.getFinalitesEffectives());
 
         // ================= CARTOGRAPHIE =================
 
@@ -122,12 +128,15 @@ public class RisqueServiceImpl implements RisqueService {
         risque.setCode(code);
 
         risque.setLibelle(request.getLibelle());
-        risque.setFinalite(request.getFinalite());
+        risque.setFinalitesList(request.getFinalitesEffectives());
+        risque.setDescription(request.getDescription() == null || request.getDescription().isBlank() ? null : request.getDescription().trim());
+        risque.setFacteursDeclencheursList(request.getFacteursDeclencheurs());
         risque.setCauseProbableList(request.getCauseProbable());
         risque.setConsequenceProbableList(
                 request.getConsequenceProbable()
         );
         risque.setBonnesPratiquesList(request.getBonnesPratiques());
+        appliquerModeCalculMaitrise(risque, request);
         // Le statut est désormais entièrement piloté par le système : ACTIF
         // à la création, puis EN_COURS/MAITRISE selon les évaluations
         // (voir EvaluationServiceImpl), et CLOTURE via l'action dédiée du
@@ -137,9 +146,7 @@ public class RisqueServiceImpl implements RisqueService {
         risque.setDateIdentification(
                 request.getDateIdentification()
         );
-        risque.setTypeRisque(
-                request.getTypeRisque()
-        );
+        appliquerCategorie(risque, request);
 
         risque.setProcessus(processus);
         risque.setCartographie(cartographie);
@@ -205,6 +212,14 @@ public class RisqueServiceImpl implements RisqueService {
 
         verifierRisqueModifiable(risque);
 
+        // IGF 2.3 : un risque validé qui est modifié doit être revalidé
+        if (risque.getEtapeValidation() == EtapeValidation.VALIDEE) {
+            risque.setEtapeValidation(EtapeValidation.FORMALISATION);
+            risque.setAvis(null);
+            risque.setMotif(null);
+            risque.setTransmis(false);
+        }
+
         return updateEntity(
                 risque,
                 request
@@ -235,15 +250,10 @@ public class RisqueServiceImpl implements RisqueService {
     /**
      * ================= TRANSMETTRE =================
      *
-     * Relaie le dossier à l'étape suivante du circuit — sans avis, à la
-     * différence de validerAvis() ci-dessous. Utilisé par :
-     * - le Correspondant Risque (ou le Manager Risque) pour faire entrer le
-     *   dossier dans le circuit (Formalisation -> Manager Risque) ;
-     * - le Manager Risque pour relayer vers le CCI (-> CCI_VERS_RESPONSABLE),
-     *   ou, si le dossier revient d'un différé du Responsable/CMMR, pour le
-     *   renvoyer au Correspondant pour correction (-> Formalisation) ;
-     * - le CCI, deux fois, pour relayer vers le Responsable puis vers le
-     *   CMMR (CCI_VERS_RESPONSABLE -> Responsable, CCI_VERS_CMMR -> CMMR).
+     * Le Manager Risque transmet au CCI, pour pré-validation, un risque
+     * qu'il a formulé (ou corrigé après un différé / rejet). Seule
+     * transmission du circuit : ensuite, CCI et Responsable Risque (DG)
+     * font avancer ou revenir le dossier par leur avis (validerAvis).
      */
     @Override
     public RisqueResponse transmettre(String code) {
@@ -256,83 +266,54 @@ public class RisqueServiceImpl implements RisqueService {
                                 )
                         );
 
-        EtapeValidation etapeActuelle = risque.getEtapeValidation();
-
-        verifierAutoriteTransmission(etapeActuelle);
-
-        switch (etapeActuelle) {
-            case FORMALISATION -> {
-                if (!evaluationRepository.existsByRisque_Code(code)) {
-                    throw new RuntimeException(
-                            "Ce risque doit être évalué avant de pouvoir être transmis"
-                    );
-                }
-                risque.setEtapeValidation(EtapeValidation.MANAGER_RISQUE);
-                risque.setAvis(AvisRisque.EN_ATTENTE);
-                risque.setTransmis(true);
-                // Le motif d'un éventuel différé précédent est volontairement
-                // conservé (pas de remise à null) : il reste consultable tant
-                // qu'un nouvel avis ne l'a pas explicitement remplacé.
-            }
-            case MANAGER_RISQUE -> {
-                if (risque.getAvis() == AvisRisque.DIFFERE) {
-                    // Le dossier revient d'un différé du Responsable ou du
-                    // CMMR : le Manager Risque le renvoie au Correspondant
-                    // pour correction, plutôt que de le relayer vers le CCI.
-                    risque.setEtapeValidation(EtapeValidation.FORMALISATION);
-                    risque.setTransmis(false);
-                } else {
-                    risque.setEtapeValidation(EtapeValidation.CCI_VERS_RESPONSABLE);
-                }
-            }
-            case CCI_VERS_RESPONSABLE -> risque.setEtapeValidation(EtapeValidation.RESPONSABLE);
-            case CCI_VERS_CMMR -> risque.setEtapeValidation(EtapeValidation.CMMR);
-            default -> throw new RuntimeException(
-                    "Ce risque n'est pas à une étape de transmission (il attend un avis, ou le circuit est terminé)."
-            );
-        }
-
-        return toResponse(risqueRepository.save(risque));
-    }
-
-    /**
-     * Seul le profil chargé de relayer l'étape actuelle peut transmettre
-     * (SUPER_ADMIN contourne cette règle).
-     */
-    private void verifierAutoriteTransmission(EtapeValidation etape) {
-
-        if (SecurityUtils.hasAuthority("SUPER_ADMIN")) {
-            return;
-        }
-
-        boolean autorise = switch (etape) {
-            case FORMALISATION -> SecurityUtils.hasAuthority("CORRESPONDANT_RISQUE")
-                    || SecurityUtils.hasAuthority("MANAGER_RISQUE");
-            case MANAGER_RISQUE -> SecurityUtils.hasAuthority("MANAGER_RISQUE");
-            case CCI_VERS_RESPONSABLE, CCI_VERS_CMMR -> SecurityUtils.hasAuthority("CCI");
-            default -> false;
-        };
-
-        if (!autorise) {
+        if (!SecurityUtils.hasAuthority("SUPER_ADMIN")
+                && !SecurityUtils.hasAuthority("MANAGER_RISQUE")) {
             throw new AccessDeniedException(
-                    "Ce dossier n'est pas à votre étape de transmission"
+                    "Seul le Manager Risque peut transmettre un risque au CCI"
             );
         }
+
+        if (risque.getEtapeValidation() != EtapeValidation.FORMALISATION) {
+            throw new RuntimeException(
+                    "Ce risque n'est pas en formulation : il est déjà dans le circuit de validation."
+            );
+        }
+
+        // IGF 2.3 — validations successives : le processus doit être validé
+        // avant ses risques ; les risques identifiés sont validés avant leur
+        // évaluation (qui suit ensuite son propre circuit).
+        Processus processus = risque.getProcessus();
+        if (processus == null || !processus.getValidation().estValide()) {
+            throw new RuntimeException(
+                    "Le processus de ce risque doit d'abord être validé (CCI puis DG) avant de transmettre le risque."
+            );
+        }
+
+        risque.setEtapeValidation(EtapeValidation.CCI);
+        risque.setAvis(AvisRisque.EN_ATTENTE);
+        risque.setTransmis(true);
+        // Le motif d'un éventuel différé / rejet précédent est volontairement
+        // conservé : il reste consultable tant qu'un nouvel avis ne l'a pas
+        // remplacé (et l'historique Envers en garde trace).
+
+        Risque sauvegarde = risqueRepository.save(risque);
+        notifierSansBloquer(sauvegarde, EtapeValidation.FORMALISATION, null);
+        return toResponse(sauvegarde);
     }
 
     /**
      * ================= VALIDER / DIFFÉRER / REJETER =================
      *
-     * Action réservée aux deux profils qui rendent un véritable avis dans
-     * le circuit (Responsable Risque, CMMR) : contrairement à
-     * updateByCode, ne modifie que l'avis, le motif et l'étape du
-     * circuit — jamais le contenu du risque lui-même.
+     * Avis du CCI (pré-validation, étape CCI) ou du Responsable Risque / DG
+     * (validation, étape RESPONSABLE). Ne modifie que l'avis, le motif et
+     * l'étape — jamais le contenu du risque.
      *
-     * - Valider  : passage à l'étape suivante (CCI_VERS_CMMR depuis
-     *   Responsable, VALIDEE depuis CMMR).
-     * - Différer : retour à Manager Risque, qui renverra ensuite le dossier
-     *   au Correspondant pour correction (motif obligatoire).
-     * - Rejeter  : clôture définitive, sans retour (motif obligatoire).
+     * - Valider  : CCI -> RESPONSABLE ; RESPONSABLE -> VALIDEE.
+     * - Différer / Rejeter (motif obligatoire) : retour à FORMALISATION
+     *   chez le Manager Risque, qui corrige puis retransmet.
+     *
+     * Chaque avis est notifié aux acteurs concernés (voir
+     * NotificationService.notifierCircuitRisque).
      */
     @Override
     public RisqueResponse validerAvis(
@@ -352,6 +333,12 @@ public class RisqueServiceImpl implements RisqueService {
         EtapeValidation etapeActuelle = risque.getEtapeValidation();
 
         verifierEtapeCorrespondAuProfil(etapeActuelle);
+
+        if (request.getAvis() == null || request.getAvis() == AvisRisque.EN_ATTENTE) {
+            throw new RuntimeException(
+                    "Avis invalide : choisissez Valider, Différer ou Rejeter"
+            );
+        }
 
         boolean motifRequis =
                 request.getAvis() == AvisRisque.DIFFERE
@@ -374,34 +361,47 @@ public class RisqueServiceImpl implements RisqueService {
                     .ifPresent(risque::setEmetteurAvis);
         }
 
-        switch (request.getAvis()) {
-            case VALIDE -> risque.setEtapeValidation(etapeSuivante(etapeActuelle));
-            // Un différé (Responsable ou CMMR) revient toujours à Manager
-            // Risque, qui le relaiera explicitement au Correspondant pour
-            // correction via un nouveau transmettre() (voir ce méthode).
-            case DIFFERE -> risque.setEtapeValidation(EtapeValidation.MANAGER_RISQUE);
-            case REJETE -> risque.setEtapeValidation(EtapeValidation.REJETEE);
-            default -> { /* EN_ATTENTE : ne devrait pas arriver ici */ }
+        if (request.getAvis() == AvisRisque.VALIDE) {
+            risque.setEtapeValidation(
+                    etapeActuelle == EtapeValidation.CCI
+                            ? EtapeValidation.RESPONSABLE
+                            : EtapeValidation.VALIDEE
+            );
+        } else {
+            // Différé ou rejeté, par le CCI comme par le DG : le risque
+            // revient en formulation chez le Manager Risque.
+            risque.setEtapeValidation(EtapeValidation.FORMALISATION);
+            risque.setTransmis(false);
         }
 
-        return toResponse(risqueRepository.save(risque));
+        Risque sauvegarde = risqueRepository.save(risque);
+        notifierSansBloquer(sauvegarde, etapeActuelle, request.getAvis());
+        return toResponse(sauvegarde);
     }
 
     /**
      * Un dossier ne peut recevoir un avis que du profil correspondant à
-     * son étape actuelle (SUPER_ADMIN contourne cette règle).
+     * son étape actuelle (SUPER_ADMIN contourne cette règle) :
+     * CCI à l'étape CCI, Responsable Risque (DG) à l'étape RESPONSABLE.
      */
     private void verifierEtapeCorrespondAuProfil(EtapeValidation etapeActuelle) {
+
+        boolean etapeAvecAvis = etapeActuelle == EtapeValidation.CCI
+                || etapeActuelle == EtapeValidation.RESPONSABLE;
+
+        if (!etapeAvecAvis) {
+            throw new RuntimeException(
+                    "Ce risque n'attend aucun avis (il est en formulation ou déjà validé)."
+            );
+        }
 
         if (SecurityUtils.hasAuthority("SUPER_ADMIN")) {
             return;
         }
 
-        boolean autorise = switch (etapeActuelle) {
-            case RESPONSABLE -> SecurityUtils.hasAuthority("RESPONSABLE_RISQUES");
-            case CMMR -> SecurityUtils.hasAuthority("CMMR");
-            default -> false;
-        };
+        boolean autorise = etapeActuelle == EtapeValidation.CCI
+                ? SecurityUtils.hasAuthority("CCI")
+                : SecurityUtils.hasAuthority("RESPONSABLE_RISQUES");
 
         if (!autorise) {
             throw new AccessDeniedException(
@@ -410,12 +410,17 @@ public class RisqueServiceImpl implements RisqueService {
         }
     }
 
-    private EtapeValidation etapeSuivante(EtapeValidation etape) {
-        return switch (etape) {
-            case RESPONSABLE -> EtapeValidation.CCI_VERS_CMMR;
-            case CMMR -> EtapeValidation.VALIDEE;
-            default -> etape;
-        };
+    /**
+     * La décision est déjà enregistrée : un échec d'envoi de notification
+     * (SMTP indisponible, etc.) ne doit pas la faire échouer.
+     */
+    private void notifierSansBloquer(Risque risque, EtapeValidation etapeDeDepart, AvisRisque avis) {
+        try {
+            notificationService.notifierCircuitRisque(risque, etapeDeDepart, avis);
+        } catch (Exception e) {
+            org.slf4j.LoggerFactory.getLogger(RisqueServiceImpl.class)
+                    .warn("Notification du circuit de validation impossible pour {}", risque.getCode(), e);
+        }
     }
 
     /**
@@ -579,7 +584,7 @@ public class RisqueServiceImpl implements RisqueService {
 
         // ================= FINALITE =================
 
-        verifierFinaliteAppartientAuProcessus(processus, request.getFinalite());
+        verifierFinalitesAppartiennentAuProcessus(processus, request.getFinalitesEffectives());
 
         // ================= CARTOGRAPHIE =================
 
@@ -591,7 +596,9 @@ public class RisqueServiceImpl implements RisqueService {
         // ================= UPDATE =================
 
         risque.setLibelle(request.getLibelle());
-        risque.setFinalite(request.getFinalite());
+        risque.setFinalitesList(request.getFinalitesEffectives());
+        risque.setDescription(request.getDescription() == null || request.getDescription().isBlank() ? null : request.getDescription().trim());
+        risque.setFacteursDeclencheursList(request.getFacteursDeclencheurs());
         risque.setCauseProbableList(
                 request.getCauseProbable()
         );
@@ -599,13 +606,12 @@ public class RisqueServiceImpl implements RisqueService {
                 request.getConsequenceProbable()
         );
         risque.setBonnesPratiquesList(request.getBonnesPratiques());
+        appliquerModeCalculMaitrise(risque, request);
         risque.setStrategieRisque(request.getStrategieRisque());
         risque.setDateIdentification(
                 request.getDateIdentification()
         );
-        risque.setTypeRisque(
-                request.getTypeRisque()
-        );
+        appliquerCategorie(risque, request);
 
         risque.setProcessus(processus);
         risque.setCartographie(cartographie);
@@ -633,7 +639,7 @@ public class RisqueServiceImpl implements RisqueService {
             Risque risque
     ) {
 
-        return new RisqueResponse(
+        RisqueResponse response = new RisqueResponse(
                 risque.getId(),
                 risque.getCode(),
                 risque.getLibelle(),
@@ -686,6 +692,71 @@ public class RisqueServiceImpl implements RisqueService {
                 risque.getDecisionSuivi(),
                 risque.getDateDecisionSuivi()
         );
+
+        response.withDefinition(risque);
+        response.setModeCalculMaitrise(risque.getModeCalculMaitrise());
+        response.setPoidsBonnesPratiques(risque.getPoidsBonnesPratiquesMap());
+        return response;
+    }
+
+    /**
+     * ================= MODE DE CALCUL DE LA MAÎTRISE (IGF 1.2) =================
+     * En mode PONDERE, chaque bonne pratique doit porter un poids entre 1 et
+     * 100, et la somme des poids de chaque catégorie (prévention, protection)
+     * contenant au moins une pratique doit valoir exactement 100. Les poids
+     * de pratiques retirées du risque sont ignorés.
+     */
+    private void appliquerModeCalculMaitrise(Risque risque, RisqueRequest request) {
+
+        com.example.SIGR.entity.ModeCalculMaitrise mode = request.getModeCalculMaitrise() != null
+                ? request.getModeCalculMaitrise()
+                : com.example.SIGR.entity.ModeCalculMaitrise.LINEAIRE;
+
+        risque.setModeCalculMaitrise(mode);
+
+        if (mode == com.example.SIGR.entity.ModeCalculMaitrise.LINEAIRE) {
+            risque.setPoidsBonnesPratiquesMap(null);
+            return;
+        }
+
+        java.util.Map<String, Integer> poidsRecus = request.getPoidsBonnesPratiques() != null
+                ? request.getPoidsBonnesPratiques()
+                : java.util.Map.of();
+        java.util.Map<String, Integer> poids = new java.util.LinkedHashMap<>();
+
+        for (String prefixe : List.of("[Prévention]", "[Protection]")) {
+
+            List<String> pratiques = risque.getBonnesPratiquesList().stream()
+                    .filter(p -> p.startsWith(prefixe))
+                    .toList();
+
+            if (pratiques.isEmpty()) {
+                continue;
+            }
+
+            int somme = 0;
+            for (String pratique : pratiques) {
+                Integer valeur = poidsRecus.get(pratique);
+                if (valeur == null || valeur < 1 || valeur > 100) {
+                    throw new IllegalArgumentException(
+                            "Mode pondéré : un poids entre 1 et 100 est requis pour « "
+                                    + pratique + " »"
+                    );
+                }
+                poids.put(pratique, valeur);
+                somme += valeur;
+            }
+
+            if (somme != 100) {
+                throw new IllegalArgumentException(
+                        "Mode pondéré : la somme des poids des bonnes pratiques de "
+                                + (prefixe.equals("[Prévention]") ? "prévention" : "protection")
+                                + " doit être égale à 100 (actuellement " + somme + ")"
+                );
+            }
+        }
+
+        risque.setPoidsBonnesPratiquesMap(poids);
     }
 
     /**
@@ -710,6 +781,38 @@ public class RisqueServiceImpl implements RisqueService {
      * finalité arbitraire, y compris en cas d'appel API direct contournant
      * le sélecteur du formulaire.
      */
+    /** DGI : au moins une finalité, chacune formalisée sur le processus */
+    private void verifierFinalitesAppartiennentAuProcessus(Processus processus, List<String> finalites) {
+        if (finalites == null || finalites.isEmpty()) {
+            throw new RuntimeException("Sélectionnez au moins une finalité du processus menacée par ce risque.");
+        }
+        finalites.forEach(f -> verifierFinaliteAppartientAuProcessus(processus, f));
+    }
+
+    /**
+     * DGI : catégorie paramétrable. codeCategorie prioritaire ; à défaut,
+     * l'ancien typeRisque est converti en la catégorie commune de même code.
+     * Le champ typeRisque reste renseigné quand la catégorie en est issue.
+     */
+    private void appliquerCategorie(Risque risque, RisqueRequest request) {
+        String code = request.getCodeCategorie() != null && !request.getCodeCategorie().isBlank()
+                ? request.getCodeCategorie().trim()
+                : request.getTypeRisque() != null ? request.getTypeRisque().name() : null;
+        if (code == null) {
+            throw new RuntimeException("La catégorie de risque est obligatoire.");
+        }
+        com.example.SIGR.entity.CategorieRisque categorie =
+                risque.getCategorie() != null && risque.getCategorie().getCode().equals(code)
+                        ? risque.getCategorie()
+                        : categorieRisqueService.trouverPourRisque(code);
+        risque.setCategorie(categorie);
+        TypeRisque type = null;
+        for (TypeRisque t : TypeRisque.values()) {
+            if (t.name().equals(categorie.getCode())) type = t;
+        }
+        risque.setTypeRisque(type);
+    }
+
     private void verifierFinaliteAppartientAuProcessus(Processus processus, String finalite) {
 
         List<String> finalitesDuProcessus = processus.getFinalite() == null

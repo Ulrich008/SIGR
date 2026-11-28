@@ -63,6 +63,26 @@ public class PlanMitigationController {
                 .body(service.create(request));
     }
 
+    // ================= GÉNÉRATION AUTOMATIQUE =================
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE', 'CORRESPONDANT_RISQUE', 'RESPONSABLE_ACTION')")
+    @PostMapping("/generer")
+    @Operation(summary = "Générer un plan à partir des processus, actions et indicateurs choisis")
+    public ResponseEntity<PlanMitigationResponse> generer(
+            @Valid @RequestBody com.example.SIGR.dto.request.GenerationPlanMitigationRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.generer(null, request));
+    }
+
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE', 'CORRESPONDANT_RISQUE', 'RESPONSABLE_ACTION')")
+    @PutMapping("/{code}/generer")
+    @Operation(summary = "Régénérer un plan avec une nouvelle sélection")
+    public ResponseEntity<PlanMitigationResponse> regenerer(
+            @PathVariable String code,
+            @Valid @RequestBody com.example.SIGR.dto.request.GenerationPlanMitigationRequest request
+    ) {
+        return ResponseEntity.ok(service.generer(code, request));
+    }
+
     // ================= GET ALL =================
     @PreAuthorize("isAuthenticated()")
     @GetMapping
@@ -139,5 +159,35 @@ public class PlanMitigationController {
     ) {
         service.deleteByCode(code);
         return ResponseEntity.noContent().build();
+    }
+
+    // ================= CIRCUIT DE VALIDATION (IGF 2.3) =================
+
+    /** MANAGER_RISQUE : transmet un plan de mitigation au CCI pour pré-validation */
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE')")
+    @PatchMapping("/{code}/transmettre")
+    @Operation(
+            summary = "Transmettre un plan de mitigation au CCI pour pré-validation",
+            description = "Circuit IGF 2.3 : Manager Risque -> CCI (pré-validation) -> Responsable Risque / DG (validation) -> Validé."
+    )
+    public ResponseEntity<PlanMitigationResponse> transmettre(@PathVariable String code) {
+        return ResponseEntity.ok(service.transmettre(code));
+    }
+
+    /**
+     * CCI (pré-validation) ou RESPONSABLE_RISQUES / DG (validation) :
+     * Valider, Différer ou Rejeter (motif obligatoire pour les deux derniers).
+     */
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'CCI', 'RESPONSABLE_RISQUES')")
+    @PatchMapping("/{code}/avis")
+    @Operation(
+            summary = "Valider, différer ou rejeter un plan de mitigation",
+            description = "Valider fait avancer (CCI -> DG -> Validé) ; différer ou rejeter renvoie en formulation chez le Manager Risque. Le CCI et le Manager Risque sont notifiés."
+    )
+    public ResponseEntity<PlanMitigationResponse> validerAvis(
+            @PathVariable String code,
+            @Valid @RequestBody com.example.SIGR.dto.request.AvisRisqueRequest request
+    ) {
+        return ResponseEntity.ok(service.validerAvis(code, request));
     }
 }
