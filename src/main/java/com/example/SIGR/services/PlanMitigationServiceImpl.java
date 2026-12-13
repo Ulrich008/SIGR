@@ -451,6 +451,26 @@ public class PlanMitigationServiceImpl implements PlanMitigationService {
                 processus.stream().map(Processus::getCode).collect(Collectors.toList()),
                 processus.stream().map(Processus::getLibelle).collect(Collectors.toList()),
                 unites.stream().map(UniteAdministrative::getCode).collect(Collectors.toList()),
-                unites.stream().map(UniteAdministrative::getLibelle).collect(Collectors.toList()));
+                unites.stream().map(UniteAdministrative::getLibelle).collect(Collectors.toList()))
+                .withCout(lignesCout(plan));
+    }
+
+    /** Rubrique « Coût » consolidée : actions à incidence financière du plan */
+    private static List<PlanMitigationResponse.LigneCout> lignesCout(PlanMitigation plan) {
+        if (plan.getActions() == null) return List.of();
+        return plan.getActions().stream()
+                .filter(Action::isIncidenceFinanciere)
+                .map(a -> new PlanMitigationResponse.LigneCout(
+                        a.getCode(),
+                        String.join(" ; ", a.getLibelles()),
+                        a.getCoutEstimatif(),
+                        a.getSourceFinancement(),
+                        a.getLigneBudgetaire(),
+                        a.getResponsable() != null
+                                ? (a.getResponsable().getNom() + " " + a.getResponsable().getPrenoms()).trim()
+                                : null,
+                        a.getDateFin(),
+                        a.getInscritPta()))
+                .collect(Collectors.toList());
     }
 }

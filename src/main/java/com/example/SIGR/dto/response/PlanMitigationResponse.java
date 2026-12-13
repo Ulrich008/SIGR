@@ -125,4 +125,38 @@ public class PlanMitigationResponse {
     public List<String> getLibellesProcessus() { return libellesProcessus; }
     public List<String> getCodesUnites() { return codesUnites; }
     public List<String> getLibellesUnites() { return libellesUnites; }
+
+    // ================= COÛT DU PLAN (INStaD n° 6) =================
+
+    /** Une ligne de la rubrique « Coût » : une action à incidence financière */
+    public record LigneCout(
+            String codeAction,
+            String libelleAction,
+            java.math.BigDecimal montant,
+            String sourceFinancement,
+            String ligneBudgetaire,
+            String responsable,
+            LocalDate echeance,
+            Boolean inscritPta
+    ) {}
+
+    private java.math.BigDecimal coutTotal = java.math.BigDecimal.ZERO;
+    private java.math.BigDecimal coutInscritPta = java.math.BigDecimal.ZERO;
+    private int nbActionsIncidenceFinanciere;
+    private List<LigneCout> lignesCout = List.of();
+
+    public PlanMitigationResponse withCout(List<LigneCout> lignes) {
+        this.lignesCout = lignes;
+        this.nbActionsIncidenceFinanciere = lignes.size();
+        this.coutTotal = lignes.stream().map(LigneCout::montant)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+        this.coutInscritPta = lignes.stream().filter(l -> Boolean.TRUE.equals(l.inscritPta()))
+                .map(LigneCout::montant).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+        return this;
+    }
+
+    public java.math.BigDecimal getCoutTotal() { return coutTotal; }
+    public java.math.BigDecimal getCoutInscritPta() { return coutInscritPta; }
+    public int getNbActionsIncidenceFinanciere() { return nbActionsIncidenceFinanciere; }
+    public List<LigneCout> getLignesCout() { return lignesCout; }
 }

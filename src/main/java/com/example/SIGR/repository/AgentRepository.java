@@ -67,4 +67,7 @@ public interface AgentRepository extends JpaRepository<Agent, String> {
      * un agent qui ne peut plus se connecter.
      */
     List<Agent> findByMinistere_CodeAndProfil_CodeAndEnabledTrue(String codeMinistere, String codeProfil);
+
+    /** Agents actifs d'une unité administrative (partage d'évaluation) */
+    List<Agent> findByUnite_CodeAndEnabledTrue(String codeUnite);
 }

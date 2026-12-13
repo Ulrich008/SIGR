@@ -88,6 +88,15 @@ public class Risque extends Auditable {
     @Column(name = "poids_bonnes_pratiques", columnDefinition = "TEXT")
     private String poidsBonnesPratiques;
 
+    /**
+     * Pondération des actions de mitigation du risque (PTA) : LINEAIRE,
+     * chaque action pèse 100 / n % ; PONDERE, chaque action a son poids
+     * (Action.poids) et la somme vaut 100 %. Nul = LINEAIRE.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "mode_poids_actions", length = 20)
+    private ModeCalculMaitrise modePoidsActions;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "statut_risque", length = 50)
     private StatutRisque statut;
@@ -113,6 +122,10 @@ public class Risque extends Auditable {
     @Enumerated(EnumType.STRING)
     @Column(name = "etape_validation", length = 30)
     private EtapeValidation etapeValidation = EtapeValidation.FORMALISATION;
+
+    /** Entrée dans l'étape courante du circuit : point de départ du délai d'alerte */
+    @Column(name = "date_derniere_etape")
+    private java.time.LocalDateTime dateDerniereEtape;
 
     /**
      * Risque figurant dans la cartographie définitive : posé quand le SGM
@@ -354,7 +367,10 @@ public class Risque extends Auditable {
     public Risque setTransmis(Boolean transmis) { this.transmis = transmis; return this; }
 
     public EtapeValidation getEtapeValidation() { return etapeValidation; }
+    public java.time.LocalDateTime getDateDerniereEtape() { return dateDerniereEtape; }
+
     public Risque setEtapeValidation(EtapeValidation etapeValidation) {
+        if (etapeValidation != this.etapeValidation) this.dateDerniereEtape = java.time.LocalDateTime.now();
         this.etapeValidation = etapeValidation;
         // Un risque qui repasse dans le circuit sort de la cartographie définitive
         if (etapeValidation != EtapeValidation.VALIDEE) retirerDuDefinitif();
@@ -404,6 +420,15 @@ public class Risque extends Auditable {
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
             new com.fasterxml.jackson.databind.ObjectMapper();
+
+    public ModeCalculMaitrise getModePoidsActions() {
+        return modePoidsActions != null ? modePoidsActions : ModeCalculMaitrise.LINEAIRE;
+    }
+
+    public Risque setModePoidsActions(ModeCalculMaitrise mode) {
+        this.modePoidsActions = mode;
+        return this;
+    }
 
     public ModeCalculMaitrise getModeCalculMaitrise() {
         return modeCalculMaitrise != null ? modeCalculMaitrise : ModeCalculMaitrise.LINEAIRE;

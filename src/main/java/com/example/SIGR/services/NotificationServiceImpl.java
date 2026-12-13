@@ -6,7 +6,9 @@ import com.example.SIGR.dto.response.NotificationResponse;
 import com.example.SIGR.entity.*;
 import com.example.SIGR.repository.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -40,6 +42,9 @@ public class NotificationServiceImpl implements NotificationService {
     private final EmailService emailService;
     private final ParametreSystemeService parametres;
     private final RapportControleInterneRepository rapportCIRepository;
+    private final ProcessusRepository processusRepository;
+    private final EvaluationRepository evaluationRepository;
+    private final ValidationGlobaleRepository validationGlobaleRepository;
 
     public NotificationServiceImpl(
             RisqueRepository risqueRepository,
@@ -50,8 +55,14 @@ public class NotificationServiceImpl implements NotificationService {
             NotificationRepository notificationRepository,
             EmailService emailService,
             ParametreSystemeService parametres,
-            RapportControleInterneRepository rapportCIRepository
+            RapportControleInterneRepository rapportCIRepository,
+            ProcessusRepository processusRepository,
+            EvaluationRepository evaluationRepository,
+            ValidationGlobaleRepository validationGlobaleRepository
     ) {
+        this.processusRepository = processusRepository;
+        this.evaluationRepository = evaluationRepository;
+        this.validationGlobaleRepository = validationGlobaleRepository;
         this.parametres = parametres;
         this.rapportCIRepository = rapportCIRepository;
         this.risqueRepository = risqueRepository;
@@ -64,6 +75,9 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     @Override
+    // Transaction : les relations paresseuses (plan → risques, action → plan)
+    // doivent pouvoir être chargées pendant tout le balayage.
+    @Transactional
     public List<NotificationResponse> genererNotifications() {
         List<Notification> creees = new ArrayList<>();
 
@@ -74,9 +88,35 @@ public class NotificationServiceImpl implements NotificationService {
             detecterMitigationManquante(risque, creees);
         }
 
+        // Circuit de validation : élément transmis non traité, ou renvoyé
+        // en formulation et non corrigé, au-delà du délai d'alerte
         for (Risque risque : risqueRepository.findAll()) {
-            detecterValidationEnAttente(risque, creees);
-            detecterTransmissionEnAttente(risque, creees);
+            detecterCircuitEnRetard(TypeElementCircuit.RISQUE, risque.getCode(), risque.getLibelle(),
+                    risque.getProcessus(), risque.getEtapeValidation(), risque.getAvis(),
+                    risque.getDateDerniereEtape() != null ? risque.getDateDerniereEtape() : risque.getUpdatedAt(), creees);
+        }
+        for (Processus p : processusRepository.findAll()) {
+            EtatValidation v = p.getValidation();
+            detecterCircuitEnRetard(TypeElementCircuit.PROCESSUS, p.getCode(), p.getLibelle(), p,
+                    v.getEtape(), v.getAvis(), dateEtape(v, p.getUpdatedAt()), creees);
+        }
+        for (Evaluation e : evaluationRepository.findAll()) {
+            EtatValidation v = e.getValidation();
+            Risque r = e.getRisque();
+            detecterCircuitEnRetard(TypeElementCircuit.EVALUATION, e.getCode(),
+                    r != null ? "Évaluation du risque " + r.getCode() : e.getCode(),
+                    r != null ? r.getProcessus() : null,
+                    v.getEtape(), v.getAvis(), dateEtape(v, e.getUpdatedAt()), creees);
+        }
+        for (PlanMitigation plan : planMitigationRepository.findAll()) {
+            EtatValidation v = plan.getValidation();
+            Processus p = plan.getRisques() == null ? null : plan.getRisques().stream()
+                    .map(Risque::getProcessus).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            detecterCircuitEnRetard(TypeElementCircuit.PLAN_MITIGATION, plan.getCode(), plan.getLibelle(), p,
+                    v.getEtape(), v.getAvis(), dateEtape(v, plan.getUpdatedAt()), creees);
+        }
+        for (ValidationGlobale bloc : validationGlobaleRepository.findAll()) {
+            detecterBlocEnRetard(bloc, creees);
         }
 
         for (Action action : actionRepository.findAll()) {
@@ -108,6 +148,8 @@ public class NotificationServiceImpl implements NotificationService {
         List<PlanMitigation> plans = planMitigationRepository.findByRisquesContaining(risque);
 
         if (plans.isEmpty()) {
+            // Laisse le délai d'alerte pour définir un plan après l'identification du risque
+            if (!delaiDepasse(risque.getCreatedAt())) return;
             creerPourProfils(
                     TypeNotification.RISQUE_SANS_MITIGATION,
                     "Risque sans plan de mitigation",
@@ -126,7 +168,9 @@ public class NotificationServiceImpl implements NotificationService {
                 .flatMap(plan -> actionRepository.findByPlanMitigation(plan).stream())
                 .anyMatch(action -> action.getStatut() == StatutAction.EN_COURS);
 
-        if (!hasActionEnCours) {
+        LocalDateTime dernierPlan = plans.stream().map(PlanMitigation::getCreatedAt)
+                .filter(java.util.Objects::nonNull).max(LocalDateTime::compareTo).orElse(null);
+        if (!hasActionEnCours && delaiDepasse(dernierPlan)) {
             creerPourProfils(
                     TypeNotification.RISQUE_SANS_ACTIONS_EN_COURS,
                     "Risque sans actions en cours",
@@ -141,55 +185,104 @@ public class NotificationServiceImpl implements NotificationService {
         }
     }
 
-    private void detecterValidationEnAttente(Risque risque, List<Notification> creees) {
-        if (!Boolean.TRUE.equals(risque.getTransmis())) return;
+    // ================= DÉLAI D'ALERTE =================
 
-        // CCI (pré-validation) et Responsable Risque / DG (validation)
-        // rendent un avis : ils sont relancés tant qu'un risque attend leur
-        // décision. Le nom d'étape "RESPONSABLE" ne correspond pas au code
-        // de profil "RESPONSABLE_RISQUES", d'où profilDecideur().
-        EtapeValidation etape = risque.getEtapeValidation();
-        String profilDestinataire = profilDecideur(etape);
-        if (profilDestinataire == null) {
-            return;
-        }
+    /** Délai au-delà duquel une action attendue non faite devient une alerte (72 h par défaut) */
+    private Duration delaiAlerte() {
+        return Duration.ofHours(parametres.getInt(ParametreSystemeService.ALERTE_DELAI_HEURES));
+    }
 
-        creerPourProfils(
-                TypeNotification.RISQUE_EN_ATTENTE_VALIDATION,
-                "Risque en attente de votre validation",
-                "Le risque '" + risque.getLibelle() + "' attend votre " + (etape == EtapeValidation.CCI ? "pré-validation" : "validation") + " (Valider / Différer / Rejeter).",
-                risque.getCode(),
-                risque.getLibelle(),
-                SeveriteAlerte.MOYENNE,
-                risque,
-                List.of(profilDestinataire),
-                creees
-        );
+    /** Vrai si la situation dure depuis plus que le délai d'alerte */
+    private boolean delaiDepasse(LocalDateTime depuis) {
+        return depuis != null && depuis.plus(delaiAlerte()).isBefore(LocalDateTime.now());
+    }
+
+    /** Délai exprimé en jours (arrondi supérieur), rythme des rappels d'une alerte persistante */
+    private int joursDelai() {
+        return (int) Math.max(1, Math.ceil(delaiAlerte().toHours() / 24.0));
+    }
+
+    private String libelleDelai() {
+        long h = delaiAlerte().toHours();
+        return h + " h";
+    }
+
+    private static final java.time.format.DateTimeFormatter FR =
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH'h'mm");
+
+    private static LocalDateTime dateEtape(EtatValidation v, LocalDateTime repli) {
+        return v.getDateDerniereEtape() != null ? v.getDateDerniereEtape() : repli;
     }
 
     /**
-     * Un risque différé ou rejeté (par le CCI ou le DG) revient en
-     * formulation chez le Manager Risque : il est relancé tant qu'il ne l'a
-     * pas corrigé et retransmis.
+     * Alerte du circuit de validation (processus, risque, évaluation, plan) :
+     * - transmis au CCI ou au DG et toujours sans avis au-delà du délai :
+     *   alerte au profil qui doit rendre son avis ;
+     * - différé ou rejeté, revenu en formulation et non retransmis au-delà
+     *   du délai : alerte au Manager Risque qui doit le corriger.
+     * Rappel au même rythme tant que la situation dure ; l'alerte est close
+     * (marquée lue) dès que l'élément avance dans le circuit.
      */
-    private void detecterTransmissionEnAttente(Risque risque, List<Notification> creees) {
-        if (risque.getEtapeValidation() != EtapeValidation.FORMALISATION) return;
-        if (risque.getAvis() != AvisRisque.DIFFERE && risque.getAvis() != AvisRisque.REJETE) return;
+    private void detecterCircuitEnRetard(TypeElementCircuit type, String code, String libelle, Processus processus,
+                                         EtapeValidation etape, AvisRisque avis, LocalDateTime depuis,
+                                         List<Notification> creees) {
+        if (code == null || etape == null || !delaiDepasse(depuis)) return;
+        String codeMinistere = resoudreCodeMinistere(processus);
+        if (codeMinistere == null) return;
+        String elt = type.getArticle() + " '" + libelle + "' (" + code + ")";
 
-        creerPourProfils(
-                TypeNotification.RISQUE_EN_ATTENTE_TRANSMISSION,
-                "Risque à corriger et retransmettre",
-                "Le risque '" + risque.getLibelle() + "' a été "
-                        + (risque.getAvis() == AvisRisque.DIFFERE ? "différé" : "rejeté")
-                        + (risque.getMotif() != null ? " (motif : " + risque.getMotif() + ")" : "")
-                        + ". Corrigez-le puis retransmettez-le au CCI.",
-                risque.getCode(),
-                risque.getLibelle(),
-                SeveriteAlerte.FAIBLE,
-                risque,
-                List.of("MANAGER_RISQUE"),
-                creees
-        );
+        String profil = profilDecideur(etape);
+        if (profil != null) {
+            String quoi = etape == EtapeValidation.CCI ? "pré-validation" : "validation";
+            alerterProfils(TypeNotification.VALIDATION_EN_RETARD,
+                    type.getNom() + " en attente de votre " + quoi + " depuis plus de " + libelleDelai(),
+                    capitaliser(elt) + " vous a été " + type.accorder("transmis") + " le " + FR.format(depuis)
+                            + " et attend toujours votre " + quoi + ". Merci de rendre votre avis (Valider / Différer / Rejeter).",
+                    code, libelle, SeveriteAlerte.HAUTE, processus, codeMinistere, List.of(profil), creees);
+            return;
+        }
+        if (etape == EtapeValidation.FORMALISATION && (avis == AvisRisque.DIFFERE || avis == AvisRisque.REJETE)) {
+            alerterProfils(type == TypeElementCircuit.RISQUE ? TypeNotification.RISQUE_EN_ATTENTE_TRANSMISSION : TypeNotification.CORRECTION_EN_RETARD,
+                    type.getNom() + " à corriger depuis plus de " + libelleDelai(),
+                    capitaliser(elt) + " a été " + type.accorder(avis == AvisRisque.DIFFERE ? "différé" : "rejeté")
+                            + " le " + FR.format(depuis) + " et n'a pas encore été " + type.accorder("corrigé")
+                            + " ni " + type.accorder("retransmis") + ". Merci de le corriger puis de le retransmettre.",
+                    code, libelle, SeveriteAlerte.HAUTE, processus, codeMinistere, List.of("MANAGER_RISQUE"), creees);
+        }
+    }
+
+    /** Bloc consolidé en attente du DG ou du CMMR, ou renvoyé au CCI, au-delà du délai */
+    private void detecterBlocEnRetard(ValidationGlobale bloc, List<Notification> creees) {
+        if (bloc.getMinistere() == null || !delaiDepasse(
+                bloc.getDateDerniereEtape() != null ? bloc.getDateDerniereEtape() : bloc.getUpdatedAt())) return;
+        LocalDateTime depuis = bloc.getDateDerniereEtape() != null ? bloc.getDateDerniereEtape() : bloc.getUpdatedAt();
+        String elt = "La cartographie consolidée '" + bloc.getLibelle() + "' (" + bloc.getCode() + ")";
+        String m = bloc.getMinistere().getCode();
+
+        if (bloc.getEtape() == EtapeBloc.DG || bloc.getEtape() == EtapeBloc.CMMR) {
+            String profil = bloc.getEtape() == EtapeBloc.DG ? "RESPONSABLE_RISQUES" : "CMMR";
+            alerterProfils(TypeNotification.VALIDATION_EN_RETARD,
+                    "Cartographie consolidée en attente de votre validation depuis plus de " + libelleDelai(),
+                    elt + " vous a été transmise le " + FR.format(depuis) + " et attend toujours votre validation.",
+                    bloc.getCode(), bloc.getLibelle(), SeveriteAlerte.HAUTE, null, m, List.of(profil), creees);
+        } else if (bloc.getEtape() == EtapeBloc.CONSOLIDATION
+                && (bloc.getAvis() == AvisRisque.DIFFERE || bloc.getAvis() == AvisRisque.REJETE)) {
+            alerterProfils(TypeNotification.CORRECTION_EN_RETARD,
+                    "Cartographie consolidée à reprendre depuis plus de " + libelleDelai(),
+                    elt + " a été renvoyée en consolidation le " + FR.format(depuis) + " et n'a pas encore été retransmise.",
+                    bloc.getCode(), bloc.getLibelle(), SeveriteAlerte.HAUTE, null, m, List.of("CCI"), creees);
+        }
+    }
+
+    /** Alerte aux profils d'un ministère, rappelée au rythme du délai tant qu'elle dure */
+    private void alerterProfils(TypeNotification type, String titre, String description, String code, String libelle,
+                                SeveriteAlerte severite, Processus processus, String codeMinistere,
+                                List<String> profils, List<Notification> creees) {
+        Set<Agent> destinataires = new LinkedHashSet<>();
+        for (String profil : profils) {
+            destinataires.addAll(agentRepository.findByMinistere_CodeAndProfil_CodeAndEnabledTrue(codeMinistere, profil));
+        }
+        persisterRelance(type, titre, description, code, libelle, severite, processus, destinataires, joursDelai(), creees);
     }
 
     private void detecterEcheanceIndicateur(IndicateurPerformance indicateur, List<Notification> creees) {
@@ -207,6 +300,7 @@ public class NotificationServiceImpl implements NotificationService {
         Processus processus = indicateur.getProcessus();
 
         if (aujourdHui.isAfter(indicateur.getSeuilAlerte())) {
+            if (!delaiDepasse(indicateur.getSeuilAlerte().plusDays(1).atStartOfDay())) return;
             creerPourProfils(
                     TypeNotification.INDICATEUR_SEUIL_DEPASSE,
                     "Seuil d'alerte dépassé",
@@ -262,6 +356,8 @@ public class NotificationServiceImpl implements NotificationService {
 
         if (joursRestants < 0) {
             long retard = -joursRestants;
+            // Alerte une fois le délai écoulé après l'échéance (fin de journée)
+            if (!delaiDepasse(action.getDateFin().plusDays(1).atStartOfDay())) return;
             creerRelancePourAction(
                     action,
                     TypeNotification.ACTION_EN_RETARD,
@@ -352,7 +448,7 @@ public class NotificationServiceImpl implements NotificationService {
         List<ActionCorrective> echues;
         try {
             echues = rapport.getActionsCorrectivesList().stream()
-                    .filter(a -> a.getDateFin() != null && a.getDateFin().isBefore(LocalDate.now()))
+                    .filter(a -> a.getDateFin() != null && delaiDepasse(a.getDateFin().plusDays(1).atStartOfDay()))
                     .toList();
         } catch (RuntimeException e) {
             return;
@@ -412,6 +508,7 @@ public class NotificationServiceImpl implements NotificationService {
     private void detecterActionFinanciereHorsPta(Action action, List<Notification> creees) {
         if (!action.isIncidenceFinanciere() || Boolean.TRUE.equals(action.getInscritPta())) return;
         if (action.getStatut() == StatutAction.TERMINEE || action.getStatut() == StatutAction.ANNULEE) return;
+        if (!delaiDepasse(action.getCreatedAt())) return;
 
         creerPourActionEtProfils(
                 action,
@@ -489,8 +586,9 @@ public class NotificationServiceImpl implements NotificationService {
 
         // L'étape qui vient d'être traitée ne demande plus d'action
         List<TypeNotification> enAttente = type == TypeElementCircuit.RISQUE
-                ? List.of(TypeNotification.RISQUE_EN_ATTENTE_VALIDATION, TypeNotification.RISQUE_EN_ATTENTE_TRANSMISSION)
-                : List.of(type.getTypeEnAttente());
+                ? List.of(TypeNotification.RISQUE_EN_ATTENTE_VALIDATION, TypeNotification.RISQUE_EN_ATTENTE_TRANSMISSION,
+                        TypeNotification.VALIDATION_EN_RETARD)
+                : List.of(type.getTypeEnAttente(), TypeNotification.VALIDATION_EN_RETARD, TypeNotification.CORRECTION_EN_RETARD);
         notificationRepository.marquerLuesParElementEtTypes(code, enAttente, LocalDateTime.now());
 
         if (avis == null) {
@@ -557,7 +655,8 @@ public class NotificationServiceImpl implements NotificationService {
         TypeNotification decision = TypeNotification.BLOC_DECISION_VALIDATION;
         List<Notification> creees = new ArrayList<>();
 
-        notificationRepository.marquerLuesParElementEtTypes(code, List.of(attente), LocalDateTime.now());
+        notificationRepository.marquerLuesParElementEtTypes(code,
+                List.of(attente, TypeNotification.VALIDATION_EN_RETARD, TypeNotification.CORRECTION_EN_RETARD), LocalDateTime.now());
 
         if (avis == null) {
             evenementMinistere(attente, code, lib, null, m, "Cartographie consolidée à valider",
@@ -770,6 +869,17 @@ public class NotificationServiceImpl implements NotificationService {
         }
     }
 
+    @Override
+    public int notifierAgents(TypeNotification type, String titre, String description, String codeElement,
+                              String libelleElement, SeveriteAlerte severite,
+                              java.util.Collection<Agent> destinataires, boolean dedupliquer) {
+        List<Notification> creees = new ArrayList<>();
+        persister(type, titre, description, codeElement, libelleElement, severite,
+                null, new LinkedHashSet<>(destinataires), creees, dedupliquer);
+        envoyerEmails(creees);
+        return creees.size();
+    }
+
     private String resoudreCodeMinistere(Processus processus) {
         if (processus == null || processus.getUnite() == null || processus.getUnite().getMinistere() == null) {
             return null;
@@ -780,15 +890,34 @@ public class NotificationServiceImpl implements NotificationService {
     // ================= LECTURE =================
 
     @Override
-    public List<NotificationResponse> listerPourAgent(String matricule) {
-        return notificationRepository.findByDestinataire_MatriculeOrderByDateAlerteDesc(matricule).stream()
+    @Transactional(readOnly = true)
+    public List<NotificationResponse> listerPourMinistere(String codeMinistere, CategorieNotification categorie) {
+        List<Notification> liste = categorie == null
+                ? notificationRepository.findByDestinataire_Ministere_CodeOrderByDateAlerteDesc(codeMinistere)
+                : notificationRepository.findByDestinataire_Ministere_CodeAndCategorieOrderByDateAlerteDesc(codeMinistere, categorie);
+        return liste.stream().map(n -> {
+            Agent a = n.getDestinataire();
+            String nom = ((a.getPrenoms() != null ? a.getPrenoms() + " " : "") + (a.getNom() != null ? a.getNom() : "")).trim();
+            String profil = a.getProfil() != null ? a.getProfil().getLibelle() : null;
+            return toResponse(n).avecDestinataire(a.getMatricule(), nom.isEmpty() ? a.getMatricule() : nom, profil);
+        }).collect(Collectors.toList());
+    }
+
+    @Override
+    public List<NotificationResponse> listerPourAgent(String matricule, CategorieNotification categorie) {
+        List<Notification> liste = categorie == null
+                ? notificationRepository.findByDestinataire_MatriculeOrderByDateAlerteDesc(matricule)
+                : notificationRepository.findByDestinataire_MatriculeAndCategorieOrderByDateAlerteDesc(matricule, categorie);
+        return liste.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
 
     @Override
-    public long compterNonLuesPourAgent(String matricule) {
-        return notificationRepository.countByDestinataire_MatriculeAndLuFalse(matricule);
+    public long compterNonLuesPourAgent(String matricule, CategorieNotification categorie) {
+        return categorie == null
+                ? notificationRepository.countByDestinataire_MatriculeAndLuFalse(matricule)
+                : notificationRepository.countByDestinataire_MatriculeAndLuFalseAndCategorie(matricule, categorie);
     }
 
     @Override
@@ -812,8 +941,10 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     @Override
-    public void marquerToutesCommeLues(String matricule) {
-        List<Notification> nonLues = notificationRepository.findByDestinataire_MatriculeAndLuFalse(matricule);
+    public void marquerToutesCommeLues(String matricule, CategorieNotification categorie) {
+        List<Notification> nonLues = categorie == null
+                ? notificationRepository.findByDestinataire_MatriculeAndLuFalse(matricule)
+                : notificationRepository.findByDestinataire_MatriculeAndLuFalseAndCategorie(matricule, categorie);
         LocalDateTime maintenant = LocalDateTime.now();
         for (Notification n : nonLues) {
             n.setLu(true);

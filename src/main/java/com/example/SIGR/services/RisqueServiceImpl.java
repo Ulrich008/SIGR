@@ -696,6 +696,9 @@ public class RisqueServiceImpl implements RisqueService {
         response.withDefinition(risque);
         response.setModeCalculMaitrise(risque.getModeCalculMaitrise());
         response.setPoidsBonnesPratiques(risque.getPoidsBonnesPratiquesMap());
+        response.withCriticite(
+                evaluationRepository.findFirstByRisqueOrderByCreatedAtDesc(risque).orElse(null)
+        );
         return response;
     }
 

@@ -60,4 +60,25 @@ public class NotificationResponse {
     public LocalDateTime getDateAlerte() { return dateAlerte; }
     public Boolean getLu() { return lu; }
     public LocalDateTime getDateLecture() { return dateLecture; }
+
+    /** Destinataire (renseigné pour la consultation par ministère du super admin) */
+    private String matriculeDestinataire;
+    private String nomDestinataire;
+    private String profilDestinataire;
+
+    public String getMatriculeDestinataire() { return matriculeDestinataire; }
+    public String getNomDestinataire() { return nomDestinataire; }
+    public String getProfilDestinataire() { return profilDestinataire; }
+
+    public NotificationResponse avecDestinataire(String matricule, String nom, String profil) {
+        this.matriculeDestinataire = matricule;
+        this.nomDestinataire = nom;
+        this.profilDestinataire = profil;
+        return this;
+    }
+
+    /** Notification (événement) ou alerte (action attendue non faite) */
+    public com.example.SIGR.entity.CategorieNotification getCategorie() {
+        return type != null ? type.getCategorie() : null;
+    }
 }

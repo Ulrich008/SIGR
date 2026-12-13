@@ -11,7 +11,31 @@ public interface NotificationRepository extends JpaRepository<Notification, Stri
 
     List<Notification> findByDestinataire_MatriculeOrderByDateAlerteDesc(String matricule);
 
+    /** Super admin : messages de tous les agents d'un ministère */
+    List<Notification> findByDestinataire_Ministere_CodeOrderByDateAlerteDesc(String codeMinistere);
+
+    List<Notification> findByDestinataire_Ministere_CodeAndCategorieOrderByDateAlerteDesc(
+            String codeMinistere, com.example.SIGR.entity.CategorieNotification categorie);
+
     long countByDestinataire_MatriculeAndLuFalse(String matricule);
+
+    // Notifications et alertes : deux listes et deux compteurs distincts
+    List<Notification> findByDestinataire_MatriculeAndCategorieOrderByDateAlerteDesc(
+            String matricule, com.example.SIGR.entity.CategorieNotification categorie);
+
+    long countByDestinataire_MatriculeAndLuFalseAndCategorie(
+            String matricule, com.example.SIGR.entity.CategorieNotification categorie);
+
+    List<Notification> findByDestinataire_MatriculeAndLuFalseAndCategorie(
+            String matricule, com.example.SIGR.entity.CategorieNotification categorie);
+
+    /** Renseigne la catégorie des lignes antérieures à sa création (voir NotificationCategorieInitializer) */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Query("UPDATE Notification n SET n.categorie = :categorie WHERE n.categorie IS NULL AND n.type IN :types")
+    int renseignerCategorie(
+            @org.springframework.data.repository.query.Param("categorie") com.example.SIGR.entity.CategorieNotification categorie,
+            @org.springframework.data.repository.query.Param("types") java.util.Collection<TypeNotification> types);
 
     Optional<Notification> findByIdAndDestinataire_Matricule(String id, String matricule);
 

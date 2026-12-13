@@ -41,8 +41,86 @@ public class ActionRequest {
     @jakarta.validation.constraints.PositiveOrZero(message = "Le coût estimatif ne peut pas être négatif")
     private java.math.BigDecimal coutEstimatif;
 
+    /** Code budgétaire de l'action (PTA) */
+    @jakarta.validation.constraints.Size(max = 100, message = "Le code budget ne doit pas dépasser 100 caractères")
+    private String codeBudget;
+
+    public String getCodeBudget() { return codeBudget; }
+    public ActionRequest setCodeBudget(String v) { this.codeBudget = v; return this; }
+
+    /** Rubrique « Coût » (INStaD n° 6) */
+    @jakarta.validation.constraints.Size(max = 255, message = "La source de financement ne doit pas dépasser 255 caractères")
+    private String sourceFinancement;
+
+    @jakarta.validation.constraints.Size(max = 255, message = "La ligne budgétaire ne doit pas dépasser 255 caractères")
+    private String ligneBudgetaire;
+
+    public String getSourceFinancement() { return sourceFinancement; }
+    public ActionRequest setSourceFinancement(String v) { this.sourceFinancement = v; return this; }
+    public String getLigneBudgetaire() { return ligneBudgetaire; }
+    public ActionRequest setLigneBudgetaire(String v) { this.ligneBudgetaire = v; return this; }
+
     /** Budget inscrit au PTA (IGF 1.5) */
     private Boolean inscritPta;
+
+    // ================= PROGRAMMATION PTA =================
+
+    /** Pondération des actions du risque : LINEAIRE (défaut) ou PONDERE */
+    private com.example.SIGR.entity.ModeCalculMaitrise modePoidsActions;
+
+    /** Poids (%) de cette action, en mode PONDERE */
+    @jakarta.validation.constraints.Min(value = 0, message = "Le poids doit être compris entre 0 et 100")
+    @jakarta.validation.constraints.Max(value = 100, message = "Le poids doit être compris entre 0 et 100")
+    private Integer poids;
+
+    /**
+     * Mode PONDERE : poids (%) des autres actions du même risque, par code
+     * d'action. La somme avec le poids de cette action doit valoir 100.
+     */
+    private java.util.Map<String, Integer> poidsAutresActions;
+
+    @jakarta.validation.constraints.Min(value = 0, message = "Le taux du 1er trimestre doit être compris entre 0 et 100")
+    @jakarta.validation.constraints.Max(value = 100, message = "Le taux du 1er trimestre doit être compris entre 0 et 100")
+    private Integer tauxPrevuT1;
+    @jakarta.validation.constraints.Min(value = 0, message = "Le taux du 2e trimestre doit être compris entre 0 et 100")
+    @jakarta.validation.constraints.Max(value = 100, message = "Le taux du 2e trimestre doit être compris entre 0 et 100")
+    private Integer tauxPrevuT2;
+    @jakarta.validation.constraints.Min(value = 0, message = "Le taux du 3e trimestre doit être compris entre 0 et 100")
+    @jakarta.validation.constraints.Max(value = 100, message = "Le taux du 3e trimestre doit être compris entre 0 et 100")
+    private Integer tauxPrevuT3;
+    @jakarta.validation.constraints.Min(value = 0, message = "Le taux du 4e trimestre doit être compris entre 0 et 100")
+    @jakarta.validation.constraints.Max(value = 100, message = "Le taux du 4e trimestre doit être compris entre 0 et 100")
+    private Integer tauxPrevuT4;
+
+    private com.example.SIGR.entity.ModeExecution modeExecution;
+
+    @jakarta.validation.constraints.Min(value = 0, message = "La valeur réalisée doit être comprise entre 0 et 100")
+    @jakarta.validation.constraints.Max(value = 100, message = "La valeur réalisée doit être comprise entre 0 et 100")
+    private Integer valeurRealisee;
+
+    @jakarta.validation.constraints.Size(max = 1000, message = "Le commentaire sur les écarts ne doit pas dépasser 1000 caractères")
+    private String commentaireEcart;
+
+    public com.example.SIGR.entity.ModeCalculMaitrise getModePoidsActions() { return modePoidsActions; }
+    public ActionRequest setModePoidsActions(com.example.SIGR.entity.ModeCalculMaitrise v) { this.modePoidsActions = v; return this; }
+    public Integer getPoids() { return poids; }
+    public ActionRequest setPoids(Integer v) { this.poids = v; return this; }
+    public java.util.Map<String, Integer> getPoidsAutresActions() { return poidsAutresActions; }
+    public ActionRequest setPoidsAutresActions(java.util.Map<String, Integer> v) { this.poidsAutresActions = v; return this; }
+    public Integer getTauxPrevuT1() { return tauxPrevuT1; }
+    public ActionRequest setTauxPrevuT1(Integer v) { this.tauxPrevuT1 = v; return this; }
+    public Integer getTauxPrevuT2() { return tauxPrevuT2; }
+    public ActionRequest setTauxPrevuT2(Integer v) { this.tauxPrevuT2 = v; return this; }
+    public Integer getTauxPrevuT3() { return tauxPrevuT3; }
+    public ActionRequest setTauxPrevuT3(Integer v) { this.tauxPrevuT3 = v; return this; }
+    public Integer getTauxPrevuT4() { return tauxPrevuT4; }
+    public ActionRequest setTauxPrevuT4(Integer v) { this.tauxPrevuT4 = v; return this; }
+    public com.example.SIGR.entity.ModeExecution getModeExecution() { return modeExecution; }
+    public ActionRequest setModeExecution(com.example.SIGR.entity.ModeExecution v) { this.modeExecution = v; return this; }
+    public Integer getValeurRealisee() { return valeurRealisee; }
+    public ActionRequest setValeurRealisee(Integer v) { this.valeurRealisee = v; return this; }
+    public String getCommentaireEcart() { return commentaireEcart; }
+    public ActionRequest setCommentaireEcart(String v) { this.commentaireEcart = v; return this; }
 
 
 

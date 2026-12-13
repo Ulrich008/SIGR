@@ -1,0 +1,3 @@
+-- Fréquence de l'opération évaluée (MENSUELLE, TRIMESTRIELLE, SEMESTRIELLE, ANNUELLE)
+ALTER TABLE evaluation ADD COLUMN IF NOT EXISTS frequence VARCHAR(20);
+ALTER TABLE evaluation_audit ADD COLUMN IF NOT EXISTS frequence VARCHAR(20);

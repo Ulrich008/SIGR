@@ -33,7 +33,7 @@ public class PlanMitigationController {
     }
 
     // ================= CREATE =================
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE', 'CORRESPONDANT_RISQUE', 'RESPONSABLE_ACTION')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE', 'CORRESPONDANT_RISQUE', 'RESPONSABLE_ACTION', 'CMMR')")
     @PostMapping
     @Operation(
             summary = "Créer un plan de mitigation",
@@ -64,7 +64,7 @@ public class PlanMitigationController {
     }
 
     // ================= GÉNÉRATION AUTOMATIQUE =================
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE', 'CORRESPONDANT_RISQUE', 'RESPONSABLE_ACTION')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE', 'CORRESPONDANT_RISQUE', 'RESPONSABLE_ACTION', 'CMMR')")
     @PostMapping("/generer")
     @Operation(summary = "Générer un plan à partir des processus, actions et indicateurs choisis")
     public ResponseEntity<PlanMitigationResponse> generer(
@@ -73,7 +73,7 @@ public class PlanMitigationController {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.generer(null, request));
     }
 
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE', 'CORRESPONDANT_RISQUE', 'RESPONSABLE_ACTION')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE', 'CORRESPONDANT_RISQUE', 'RESPONSABLE_ACTION', 'CMMR')")
     @PutMapping("/{code}/generer")
     @Operation(summary = "Régénérer un plan avec une nouvelle sélection")
     public ResponseEntity<PlanMitigationResponse> regenerer(
@@ -107,7 +107,7 @@ public class PlanMitigationController {
     }
 
     // ================= UPDATE =================
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE', 'CORRESPONDANT_RISQUE', 'RESPONSABLE_ACTION')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'MANAGER_RISQUE', 'CORRESPONDANT_RISQUE', 'RESPONSABLE_ACTION', 'CMMR')")
     @PutMapping("/{code}")
     @Operation(
             summary = "Modifier un plan de mitigation par code métier",

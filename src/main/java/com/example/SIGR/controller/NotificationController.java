@@ -25,15 +25,29 @@ public class NotificationController {
         this.notificationService = notificationService;
     }
 
+    /** ?categorie=NOTIFICATION (événements) ou ALERTE (actions en attente au-delà du délai) ; sans paramètre : tout */
     @GetMapping
-    public List<NotificationResponse> getMesNotifications() {
-        return notificationService.listerPourAgent(SecurityUtils.getCurrentUser());
+    public List<NotificationResponse> getMesNotifications(
+            @RequestParam(required = false) com.example.SIGR.entity.CategorieNotification categorie) {
+        return notificationService.listerPourAgent(SecurityUtils.getCurrentUser(), categorie);
     }
 
+    /** Super admin : notifications ou alertes de tous les agents d'un ministère (lecture seule) */
+    @GetMapping("/ministere/{codeMinistere}")
+    @PreAuthorize("hasAuthority('SUPER_ADMIN')")
+    public List<NotificationResponse> getParMinistere(
+            @PathVariable String codeMinistere,
+            @RequestParam(required = false) com.example.SIGR.entity.CategorieNotification categorie) {
+        return notificationService.listerPourMinistere(codeMinistere, categorie);
+    }
+
+    /** Compteurs non lus : total, notifications et alertes */
     @GetMapping("/non-lues/nombre")
     public Map<String, Long> getNombreNonLues() {
-        long total = notificationService.compterNonLuesPourAgent(SecurityUtils.getCurrentUser());
-        return Map.of("nonLues", total);
+        String m = SecurityUtils.getCurrentUser();
+        long notifications = notificationService.compterNonLuesPourAgent(m, com.example.SIGR.entity.CategorieNotification.NOTIFICATION);
+        long alertes = notificationService.compterNonLuesPourAgent(m, com.example.SIGR.entity.CategorieNotification.ALERTE);
+        return Map.of("nonLues", notifications + alertes, "notifications", notifications, "alertes", alertes);
     }
 
     @GetMapping("/{id}")
@@ -47,7 +61,8 @@ public class NotificationController {
     }
 
     @PatchMapping("/tout-lu")
-    public void marquerToutesCommeLues() {
-        notificationService.marquerToutesCommeLues(SecurityUtils.getCurrentUser());
+    public void marquerToutesCommeLues(
+            @RequestParam(required = false) com.example.SIGR.entity.CategorieNotification categorie) {
+        notificationService.marquerToutesCommeLues(SecurityUtils.getCurrentUser(), categorie);
     }
 }

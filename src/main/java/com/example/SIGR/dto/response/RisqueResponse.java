@@ -223,6 +223,26 @@ public class RisqueResponse {
         return modeCalculMaitrise;
     }
 
+    // ================= CRITICITE (dernière évaluation) =================
+
+    /** Scores de la dernière évaluation du risque, null s'il n'est pas évalué */
+    private Integer scoreInherent;
+    private Integer scoreResiduel;
+    private Integer rangPriorite;
+
+    public RisqueResponse withCriticite(com.example.SIGR.entity.Evaluation derniere) {
+        if (derniere != null) {
+            this.scoreInherent = derniere.getScoreInherent();
+            this.scoreResiduel = derniere.getScoreResiduel();
+            this.rangPriorite = derniere.getRangPriorite();
+        }
+        return this;
+    }
+
+    public Integer getScoreInherent() { return scoreInherent; }
+    public Integer getScoreResiduel() { return scoreResiduel; }
+    public Integer getRangPriorite() { return rangPriorite; }
+
     public RisqueResponse setModeCalculMaitrise(com.example.SIGR.entity.ModeCalculMaitrise modeCalculMaitrise) {
         this.modeCalculMaitrise = modeCalculMaitrise;
         return this;

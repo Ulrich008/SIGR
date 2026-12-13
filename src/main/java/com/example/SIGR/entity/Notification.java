@@ -23,6 +23,11 @@ public class Notification {
     @Column(name = "type", length = 50, nullable = false)
     private TypeNotification type;
 
+    /** Notification (événement) ou alerte (action attendue non faite) — déduite du type */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "categorie", length = 20)
+    private CategorieNotification categorie;
+
     @Column(name = "titre", length = 200, nullable = false)
     private String titre;
 
@@ -73,7 +78,15 @@ public class Notification {
     public Notification setId(String id) { this.id = id; return this; }
 
     public TypeNotification getType() { return type; }
-    public Notification setType(TypeNotification type) { this.type = type; return this; }
+    public Notification setType(TypeNotification type) {
+        this.type = type;
+        this.categorie = type != null ? type.getCategorie() : null;
+        return this;
+    }
+
+    public CategorieNotification getCategorie() {
+        return categorie != null ? categorie : (type != null ? type.getCategorie() : null);
+    }
 
     public String getTitre() { return titre; }
     public Notification setTitre(String titre) { this.titre = titre; return this; }

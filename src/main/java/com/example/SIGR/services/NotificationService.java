@@ -53,13 +53,36 @@ public interface NotificationService {
             com.example.SIGR.entity.AvisRisque avis
     );
 
-    List<NotificationResponse> listerPourAgent(String matricule);
+    /**
+     * Notifie directement une liste d'agents (campagnes d'actualisation,
+     * INStaD n° 4), avec courriel pour les sévérités CRITIQUE/HAUTE.
+     *
+     * @param dedupliquer pas de nouvelle notification tant que la
+     *                    précédente identique (même type et élément) n'est pas lue
+     * @return nombre de notifications créées
+     */
+    int notifierAgents(
+            com.example.SIGR.entity.TypeNotification type,
+            String titre,
+            String description,
+            String codeElement,
+            String libelleElement,
+            com.example.SIGR.entity.SeveriteAlerte severite,
+            java.util.Collection<com.example.SIGR.entity.Agent> destinataires,
+            boolean dedupliquer
+    );
 
-    long compterNonLuesPourAgent(String matricule);
+    /** @param categorie NOTIFICATION, ALERTE, ou null pour tout */
+    /** Super admin : messages des agents d'un ministère, avec leur destinataire */
+    List<NotificationResponse> listerPourMinistere(String codeMinistere, com.example.SIGR.entity.CategorieNotification categorie);
+
+    List<NotificationResponse> listerPourAgent(String matricule, com.example.SIGR.entity.CategorieNotification categorie);
+
+    long compterNonLuesPourAgent(String matricule, com.example.SIGR.entity.CategorieNotification categorie);
 
     NotificationResponse obtenirParId(String id, String matricule);
 
     NotificationResponse marquerCommeLue(String id, String matricule);
 
-    void marquerToutesCommeLues(String matricule);
+    void marquerToutesCommeLues(String matricule, com.example.SIGR.entity.CategorieNotification categorie);
 }

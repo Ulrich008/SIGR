@@ -94,6 +94,13 @@ public class ActionController {
      * - Consultation en lecture seule (Mitigation)
      */
     @PreAuthorize("isAuthenticated()")
+    @GetMapping("/ponderation/{codeRisque}")
+    @Operation(summary = "Pondération des actions d'un risque (mode et poids)")
+    public ResponseEntity<com.example.SIGR.dto.response.PonderationActionsResponse> ponderation(@PathVariable String codeRisque) {
+        return ResponseEntity.ok(actionService.ponderation(codeRisque));
+    }
+
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/{code}")
     @Operation(
             summary = "Récupérer une action par code",

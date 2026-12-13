@@ -22,6 +22,8 @@ public interface ActionRepository extends JpaRepository<Action, String> {
 
     List<Action> findByCodeRisque(String codeRisque);
 
+    List<Action> findByCodeRisqueIn(java.util.Collection<String> codesRisque);
+
     long countByCodeStartingWith(String prefixe);
 
     List<Action> findByCodeIn(java.util.Collection<String> codes);

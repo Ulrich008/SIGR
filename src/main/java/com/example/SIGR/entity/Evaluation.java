@@ -70,6 +70,11 @@ public class Evaluation extends Auditable {
     @Column(name = "date_fin")
     private LocalDate dateFin;
 
+    /** Fréquence de l'opération évaluée : mensuelle, trimestrielle, semestrielle ou annuelle */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "frequence", length = 20)
+    private Frequence frequence;
+
     // ================= INFORMATIONS GENERALES =================
 
     @Column(name = "bonnes_pratiques", length = 500)
@@ -287,6 +292,15 @@ public class Evaluation extends Auditable {
 
     public Evaluation setDateFin(LocalDate dateFin) {
         this.dateFin = dateFin;
+        return this;
+    }
+
+    public Frequence getFrequence() {
+        return frequence;
+    }
+
+    public Evaluation setFrequence(Frequence frequence) {
+        this.frequence = frequence;
         return this;
     }
 

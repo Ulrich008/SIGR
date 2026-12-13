@@ -3,6 +3,9 @@ package com.example.SIGR.services;
 import com.example.SIGR.dto.request.ActionRequest;
 import com.example.SIGR.dto.request.PlanMitigationRequest;
 import com.example.SIGR.dto.request.ProcessusRequest;
+import com.example.SIGR.dto.request.RecommandationExterneRequest;
+import com.example.SIGR.entity.PrioriteRecommandation;
+import com.example.SIGR.entity.SourceRecommandation;
 import com.example.SIGR.dto.request.RisqueRequest;
 import com.example.SIGR.dto.response.CategorieRisqueResponse;
 import com.example.SIGR.dto.response.ImportRapportResponse;
@@ -44,10 +47,28 @@ public class ImportDonneesService {
         PROCESSUS("Processus", List.of("SUPER_ADMIN", "MANAGER_RISQUE", "CORRESPONDANT_RISQUE")),
         RISQUES("Risques", List.of("SUPER_ADMIN", "MANAGER_RISQUE", "CORRESPONDANT_RISQUE")),
         PLANS_MITIGATION("Plans de mitigation", List.of("SUPER_ADMIN", "MANAGER_RISQUE", "CORRESPONDANT_RISQUE", "RESPONSABLE_ACTION")),
-        ACTIONS("Actions de mitigation", List.of("SUPER_ADMIN", "MANAGER_RISQUE", "CORRESPONDANT_RISQUE", "RESPONSABLE_ACTION"));
+        ACTIONS("Actions de mitigation", List.of("SUPER_ADMIN", "MANAGER_RISQUE", "CORRESPONDANT_RISQUE", "RESPONSABLE_ACTION")),
+        // INStaD n° 9 : recommandations issues d'autres périmètres
+        RECO_AUDIT_EXTERNE("Recommandations Audit externe", RecommandationExterneService.PROFILS_GESTION),
+        RECO_IGFR("Recommandations IGFR", RecommandationExterneService.PROFILS_GESTION),
+        RECO_IGF("Recommandations IGF", RecommandationExterneService.PROFILS_GESTION),
+        RECO_COUR_DES_COMPTES("Recommandations Cour des comptes", RecommandationExterneService.PROFILS_GESTION),
+        RECO_PTF("Recommandations PTF", RecommandationExterneService.PROFILS_GESTION);
 
         final String libelle;
         final List<String> autorites;
+
+        /** Source des recommandations externes, null pour les autres imports */
+        SourceRecommandation source() {
+            return switch (this) {
+                case RECO_AUDIT_EXTERNE -> SourceRecommandation.AUDIT_EXTERNE;
+                case RECO_IGFR -> SourceRecommandation.IGFR;
+                case RECO_IGF -> SourceRecommandation.IGF;
+                case RECO_COUR_DES_COMPTES -> SourceRecommandation.COUR_DES_COMPTES;
+                case RECO_PTF -> SourceRecommandation.PTF;
+                default -> null;
+            };
+        }
 
         TypeImport(String libelle, List<String> autorites) {
             this.libelle = libelle;
@@ -100,6 +121,20 @@ public class ImportDonneesService {
                 new Colonne("Coût estimatif (FCFA)", false, "Nombre", "5000000"),
                 new Colonne("Inscrit au PTA", false, "OUI ou NON", "NON")
         ));
+        List<Colonne> recommandations = List.of(
+                new Colonne("Référence", false, "Numéro de la recommandation dans le rapport", "R-12"),
+                new Colonne("Mission / rapport", true, "Intitulé de la mission ou du rapport d'origine", "Audit des comptes 2025"),
+                new Colonne("Date du rapport", false, "jj/mm/aaaa", "15/03/2026"),
+                new Colonne("Constat", false, "2000 caractères maximum", "Absence de rapprochement bancaire mensuel"),
+                new Colonne("Recommandation", true, "2000 caractères maximum", "Procéder au rapprochement bancaire chaque mois"),
+                new Colonne("Priorité", true, "HAUTE, MOYENNE ou FAIBLE", "HAUTE"),
+                new Colonne("Code structure", true, "Code de l'unité chargée de la mise en œuvre (voir l'onglet Référentiels)", "DGB"),
+                new Colonne("Responsable", false, "Nom ou fonction du responsable", "Directeur financier"),
+                new Colonne("Échéance", false, "jj/mm/aaaa", "30/09/2026")
+        );
+        for (TypeImport t : TypeImport.values()) {
+            if (t.source() != null) COLONNES.put(t, recommandations);
+        }
     }
 
     private final ProcessusService processusService;
@@ -109,11 +144,17 @@ public class ImportDonneesService {
     private final CategorieRisqueService categorieService;
     private final Validator validator;
     private final TransactionTemplate transaction;
+    private final RecommandationExterneService recommandationService;
+    private final com.example.SIGR.repository.UniteAdministrativeRepository uniteRepository;
 
     public ImportDonneesService(ProcessusService processusService, RisqueService risqueService,
                                 PlanMitigationService planService, ActionService actionService,
                                 CategorieRisqueService categorieService, Validator validator,
-                                PlatformTransactionManager transactionManager) {
+                                PlatformTransactionManager transactionManager,
+                                RecommandationExterneService recommandationService,
+                                com.example.SIGR.repository.UniteAdministrativeRepository uniteRepository) {
+        this.recommandationService = recommandationService;
+        this.uniteRepository = uniteRepository;
         this.processusService = processusService;
         this.risqueService = risqueService;
         this.planService = planService;
@@ -166,7 +207,8 @@ public class ImportDonneesService {
                     }
                 }
                 // Doublons dans le fichier (libellé)
-                int colLibelle = type == TypeImport.RISQUES ? 1 : type == TypeImport.ACTIONS ? -1 : 0;
+                int colLibelle = type == TypeImport.RISQUES ? 1 : type == TypeImport.ACTIONS ? -1
+                        : type.source() != null ? 4 : 0;
                 if (colLibelle >= 0 && l.texte(colLibelle) != null
                         && !libellesVus.add(normaliser(l.texte(colLibelle)))) {
                     anomaliesLigne.add(new Anomalie(numero, colonnes.get(colLibelle).nom(), "Libellé en double dans le fichier"));
@@ -203,6 +245,19 @@ public class ImportDonneesService {
     // ================= CONSTRUCTION DES REQUÊTES =================
 
     private Object construire(TypeImport type, Lecteur l, Map<String, String> categories) {
+        if (type.source() != null) {
+            return new RecommandationExterneRequest()
+                    .setSource(type.source())
+                    .setReference(l.texte(0))
+                    .setMission(l.texte(1))
+                    .setDateRapport(l.date(2))
+                    .setConstat(l.texte(3))
+                    .setRecommandation(l.texte(4))
+                    .setPriorite(l.enumeration(5, PrioriteRecommandation.class))
+                    .setCodeUnite(l.texte(6))
+                    .setResponsable(l.texte(7))
+                    .setEcheance(l.date(8));
+        }
         return switch (type) {
             case PROCESSUS -> new ProcessusRequest()
                     .setLibelle(l.texte(0))
@@ -240,6 +295,7 @@ public class ImportDonneesService {
                 r.setLibelle(l.texte(0));
                 yield r;
             }
+            default -> throw new IllegalStateException("Type d'import non géré : " + type);
             case ACTIONS -> new ActionRequest()
                     .setCodePlan(l.texte(0))
                     .setCodeRisque(l.texte(1))
@@ -260,6 +316,7 @@ public class ImportDonneesService {
             case RISQUES -> risqueService.create((RisqueRequest) requete).getCode();
             case PLANS_MITIGATION -> planService.create((PlanMitigationRequest) requete).getCode();
             case ACTIONS -> actionService.create((ActionRequest) requete).getCode();
+            default -> recommandationService.creer((RecommandationExterneRequest) requete).code();
         };
     }
 
@@ -315,6 +372,26 @@ public class ImportDonneesService {
             aide.setColumnWidth(0, 32 * 256);
             aide.setColumnWidth(1, 12 * 256);
             aide.setColumnWidth(2, 70 * 256);
+
+            if (type.source() != null) {
+                Sheet ref = wb.createSheet("Référentiels");
+                Row rh = ref.createRow(0);
+                String[] tr = {"Code structure", "Libellé de la structure"};
+                for (int c = 0; c < tr.length; c++) {
+                    Cell cell = rh.createCell(c);
+                    cell.setCellValue(tr[c]);
+                    cell.setCellStyle(entete);
+                }
+                int i = 1;
+                for (com.example.SIGR.entity.UniteAdministrative ua : uniteRepository.findAll().stream()
+                        .sorted(Comparator.comparing(com.example.SIGR.entity.UniteAdministrative::getCode)).toList()) {
+                    Row r = ref.createRow(i++);
+                    r.createCell(0).setCellValue(ua.getCode());
+                    r.createCell(1).setCellValue(ua.getLibelle());
+                }
+                ref.setColumnWidth(0, 22 * 256);
+                ref.setColumnWidth(1, 55 * 256);
+            }
 
             if (type == TypeImport.RISQUES) {
                 Sheet ref = wb.createSheet("Référentiels");

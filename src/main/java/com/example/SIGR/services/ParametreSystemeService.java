@@ -30,6 +30,8 @@ public class ParametreSystemeService {
     public static final String RELANCE_INTERVALLE_JOURS = "RELANCE_INTERVALLE_JOURS";
     /** Nombre de jours de retard au-delà duquel le supérieur hiérarchique est saisi */
     public static final String ESCALADE_JOURS_RETARD = "ESCALADE_JOURS_RETARD";
+    /** Délai au-delà duquel une action attendue non faite déclenche une alerte */
+    public static final String ALERTE_DELAI_HEURES = "ALERTE_DELAI_HEURES";
 
     /** Définition d'un paramètre connu */
     public record Definition(String cle, int defaut, int min, int max, String libelle, String description) {}
@@ -49,6 +51,8 @@ public class ParametreSystemeService {
                 "Une action en retard fait l'objet d'une relance à ce rythme.");
         def(ESCALADE_JOURS_RETARD, 15, 1, 180, "Escalade au supérieur (jours de retard)",
                 "Au-delà de ce retard, le responsable de l'unité supérieure est également alerté.");
+        def(ALERTE_DELAI_HEURES, 72, 1, 720, "Délai avant alerte (heures)",
+                "Quand une action attendue n'est pas faite au-delà de ce délai (élément transmis non traité, élément à corriger, action en retard...), une alerte est envoyée à la personne qui doit agir.");
     }
 
     private static void def(String cle, int defaut, int min, int max, String libelle, String description) {

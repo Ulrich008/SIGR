@@ -81,6 +81,10 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
     WHERE (:annee IS NULL OR YEAR(r.dateIdentification) = :annee)
     AND r.definitif = true
     AND e.createdAt = (SELECT MAX(e2.createdAt) FROM Evaluation e2 WHERE e2.risque = r)
+    ORDER BY
+        ((e.impactInherent - e.protection) * (e.probabiliteInherente - e.prevention)) DESC,
+        (e.impactInherent * e.probabiliteInherente) DESC,
+        r.code ASC
 """)
 
     List<CartographieRisqueDetailResponse> findCartographieRisquesDetail(@Param("annee") Integer annee);
@@ -143,6 +147,10 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
     AND (:annee IS NULL OR YEAR(r.dateIdentification) = :annee)
     AND r.definitif = true
     AND e.createdAt = (SELECT MAX(e2.createdAt) FROM Evaluation e2 WHERE e2.risque = r)
+    ORDER BY
+        ((e.impactInherent - e.protection) * (e.probabiliteInherente - e.prevention)) DESC,
+        (e.impactInherent * e.probabiliteInherente) DESC,
+        r.code ASC
 """)
 
     List<CartographieRisqueDetailResponse> findCartographieRisquesDetailByUnite(

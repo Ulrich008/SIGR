@@ -10,7 +10,11 @@ import com.example.SIGR.repository.AgentRepository;
 import com.example.SIGR.repository.PlanMitigationRepository;
 import com.example.SIGR.repository.RisqueRepository;
 import com.example.SIGR.entity.Risque;
+import com.example.SIGR.dto.response.PonderationActionsResponse;
+import com.example.SIGR.entity.ModeCalculMaitrise;
+import com.example.SIGR.entity.StatutAction;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -40,11 +44,13 @@ public class ActionServiceImpl implements ActionService {
 
     // ================= CREATE =================
     @Override
+    @Transactional
     public ActionResponse create(ActionRequest request) {
 
         if (request.getDateFin().isBefore(request.getDateDebut())) {
             throw new RuntimeException("Date de fin invalide");
         }
+        validerTauxPrevus(request);
 
         // Le plan est facultatif : il est normalement généré ensuite à partir
         // des actions choisies (Plans de mitigation › Générer un plan).
@@ -81,11 +87,16 @@ public class ActionServiceImpl implements ActionService {
                 .setDateFin(request.getDateFin())
                 .setStatut(request.getStatut())
                 .setCoutEstimatif(request.getCoutEstimatif())
+                .setCodeBudget(videVersNull(request.getCodeBudget()))
+                .setSourceFinancement(videVersNull(request.getSourceFinancement()))
+                .setLigneBudgetaire(videVersNull(request.getLigneBudgetaire()))
                 .setInscritPta(request.getInscritPta())
                 .setPlanMitigation(plan)
                 .setResponsable(responsable);
+        appliquerProgrammation(action, request);
 
         Action saved = actionRepository.save(action);
+        appliquerPonderation(risque, saved, request);
         if (plan != null) {
             planMitigationService.recalculerStatut(plan.getCode());
         }
@@ -110,18 +121,40 @@ public class ActionServiceImpl implements ActionService {
         return toResponse(action);
     }
 
+    /** Une action : contexte de pondération lu pour son seul risque */
+    private ActionResponse toResponse(Action action) {
+        List<Action> memeRisque = action.getCodeRisque() == null ? List.of(action) : actionRepository.findByCodeRisque(action.getCodeRisque());
+        java.util.Map<String, Risque> risques = new java.util.HashMap<>();
+        if (action.getCodeRisque() != null) {
+            risqueRepository.findByCode(action.getCodeRisque()).ifPresent(r -> risques.put(r.getCode(), r));
+        }
+        return toResponse(action, risques, compterActionsActives(memeRisque));
+    }
+
+    /** Nombre d'actions non annulées par risque (poids linéaire = 100 / n) */
+    private static java.util.Map<String, Long> compterActionsActives(List<Action> actions) {
+        return actions.stream()
+                .filter(a -> a.getCodeRisque() != null && a.getStatut() != StatutAction.ANNULEE)
+                .collect(Collectors.groupingBy(Action::getCodeRisque, Collectors.counting()));
+    }
+
     // ================= GET ALL =================
     @Override
     public List<ActionResponse> getAll() {
 
-        return actionRepository.findAll()
-                .stream()
-                .map(this::toResponse)
+        List<Action> actions = actionRepository.findAll();
+        java.util.Map<String, Risque> risques = risqueRepository.findByCodeIn(
+                        actions.stream().map(Action::getCodeRisque).filter(java.util.Objects::nonNull).collect(Collectors.toSet()))
+                .stream().collect(Collectors.toMap(Risque::getCode, r -> r, (a, b) -> a));
+        java.util.Map<String, Long> nombres = compterActionsActives(actions);
+        return actions.stream()
+                .map(a -> toResponse(a, risques, nombres))
                 .collect(Collectors.toList());
     }
 
     // ================= UPDATE BY CODE =================
     @Override
+    @Transactional
     public ActionResponse update(String code, ActionRequest request) {
 
         Action action = actionRepository.findByCode(code)
@@ -130,6 +163,9 @@ public class ActionServiceImpl implements ActionService {
         if (request.getDateFin().isBefore(request.getDateDebut())) {
             throw new RuntimeException("Date de fin invalide");
         }
+        validerTauxPrevus(request);
+        Risque risque = risqueRepository.findByCode(request.getCodeRisque())
+                .orElseThrow(() -> new RuntimeException("Risque introuvable : " + request.getCodeRisque()));
 
         String ancienCodePlan = action.getPlanMitigation() != null
                 ? action.getPlanMitigation().getCode()
@@ -161,11 +197,16 @@ public class ActionServiceImpl implements ActionService {
                 .setDateFin(request.getDateFin())
                 .setStatut(request.getStatut())
                 .setCoutEstimatif(request.getCoutEstimatif())
+                .setCodeBudget(videVersNull(request.getCodeBudget()))
+                .setSourceFinancement(videVersNull(request.getSourceFinancement()))
+                .setLigneBudgetaire(videVersNull(request.getLigneBudgetaire()))
                 .setInscritPta(request.getInscritPta())
                 .setPlanMitigation(plan)
                 .setResponsable(responsable);
+        appliquerProgrammation(action, request);
 
         Action saved = actionRepository.save(action);
+        appliquerPonderation(risque, saved, request);
 
         if (plan != null) {
             planMitigationService.recalculerStatut(plan.getCode());
@@ -210,6 +251,9 @@ public class ActionServiceImpl implements ActionService {
                 : nouveauCout == null || ancienCout.compareTo(nouveauCout) != 0;
 
         return coutModifie
+                || !java.util.Objects.equals(videVersNull(action.getSourceFinancement()), videVersNull(request.getSourceFinancement()))
+                || !java.util.Objects.equals(videVersNull(action.getLigneBudgetaire()), videVersNull(request.getLigneBudgetaire()))
+                || !java.util.Objects.equals(videVersNull(action.getCodeBudget()), videVersNull(request.getCodeBudget()))
                 || !action.getLibelles().equals(normaliser(request.getLibelles()))
                 || !java.util.Objects.equals(videVersNull(action.getCodeRisque()), videVersNull(request.getCodeRisque()))
                 || !java.util.Objects.equals(videVersNull(action.getBonnePratique()), videVersNull(request.getBonnePratique()))
@@ -219,7 +263,103 @@ public class ActionServiceImpl implements ActionService {
                         action.getPlanMitigation() == null ? null : action.getPlanMitigation().getCode(),
                         plan == null ? null : plan.getCode())
                 || action.getResponsable() == null
-                || !action.getResponsable().getMatricule().equals(responsable.getMatricule());
+                || !action.getResponsable().getMatricule().equals(responsable.getMatricule())
+                // Programmation PTA (le suivi : valeur réalisée, commentaire, n'en fait pas partie)
+                || !java.util.Objects.equals(action.getTauxPrevuT1(), request.getTauxPrevuT1())
+                || !java.util.Objects.equals(action.getTauxPrevuT2(), request.getTauxPrevuT2())
+                || !java.util.Objects.equals(action.getTauxPrevuT3(), request.getTauxPrevuT3())
+                || !java.util.Objects.equals(action.getTauxPrevuT4(), request.getTauxPrevuT4())
+                || action.getModeExecution() != request.getModeExecution()
+                || (request.getModePoidsActions() == ModeCalculMaitrise.PONDERE
+                    && !java.util.Objects.equals(action.getPoids(), request.getPoids()));
+    }
+
+    // ================= PROGRAMMATION PTA =================
+
+    /** Les taux prévus des quatre trimestres ne dépassent pas 100 % au total */
+    private static void validerTauxPrevus(ActionRequest r) {
+        int total = java.util.stream.Stream.of(r.getTauxPrevuT1(), r.getTauxPrevuT2(), r.getTauxPrevuT3(), r.getTauxPrevuT4())
+                .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).sum();
+        if (total > 100) {
+            throw new RuntimeException("La somme des taux prévus des quatre trimestres ne peut pas dépasser 100 % (actuellement "
+                    + total + " %).");
+        }
+    }
+
+    private static void appliquerProgrammation(Action action, ActionRequest r) {
+        action.setTauxPrevuT1(r.getTauxPrevuT1())
+                .setTauxPrevuT2(r.getTauxPrevuT2())
+                .setTauxPrevuT3(r.getTauxPrevuT3())
+                .setTauxPrevuT4(r.getTauxPrevuT4())
+                .setModeExecution(r.getModeExecution())
+                .setValeurRealisee(r.getValeurRealisee())
+                .setCommentaireEcart(videVersNull(r.getCommentaireEcart()));
+    }
+
+    /**
+     * Pondération des actions du risque. Appliquée seulement si la requête
+     * la précise (modePoidsActions) : une création par import, sans ces
+     * champs, garde le mode du risque sans contrôle de la somme.
+     *
+     * Mode PONDERE : les poids des actions non annulées du risque (celle-ci
+     * et les autres, éventuellement modifiés par poidsAutresActions) doivent
+     * totaliser 100 %.
+     */
+    private void appliquerPonderation(Risque risque, Action action, ActionRequest r) {
+        ModeCalculMaitrise mode = r.getModePoidsActions();
+        if (mode == null) return;
+        if (risque.getModePoidsActions() != mode) {
+            risqueRepository.save(risque.setModePoidsActions(mode));
+        }
+        if (mode == ModeCalculMaitrise.LINEAIRE) {
+            if (action.getPoids() != null) actionRepository.save(action.setPoids(null));
+            return;
+        }
+
+        boolean annulee = action.getStatut() == StatutAction.ANNULEE;
+        action.setPoids(annulee ? null : r.getPoids());
+        java.util.Map<String, Integer> autresPoids = r.getPoidsAutresActions() != null ? r.getPoidsAutresActions() : java.util.Map.of();
+        List<Action> autres = actionRepository.findByCodeRisque(risque.getCode()).stream()
+                .filter(a -> !a.getCode().equals(action.getCode()) && a.getStatut() != StatutAction.ANNULEE)
+                .toList();
+
+        int total = 0;
+        if (!annulee) {
+            if (action.getPoids() == null) {
+                throw new RuntimeException("Indiquez le poids de l'action (mode pondéré).");
+            }
+            total += action.getPoids();
+        }
+        for (Action autre : autres) {
+            Integer poids = autresPoids.containsKey(autre.getCode()) ? autresPoids.get(autre.getCode()) : autre.getPoids();
+            if (poids == null || poids < 0 || poids > 100) {
+                throw new RuntimeException("Indiquez un poids entre 0 et 100 % pour l'action " + autre.getCode() + ".");
+            }
+            total += poids;
+            if (!poids.equals(autre.getPoids())) {
+                planMitigationService.preparerModificationPlanification(autre.getPlanMitigation());
+                actionRepository.save(autre.setPoids(poids));
+            }
+        }
+        if ((!annulee || !autres.isEmpty()) && total != 100) {
+            throw new RuntimeException("La somme des poids des actions du risque doit être égale à 100 % (actuellement "
+                    + total + " %).");
+        }
+        actionRepository.save(action);
+    }
+
+    /** Pondération actuelle des actions (non annulées) d'un risque, pour le formulaire */
+    @Override
+    @Transactional(readOnly = true)
+    public PonderationActionsResponse ponderation(String codeRisque) {
+        Risque risque = risqueRepository.findByCode(codeRisque)
+                .orElseThrow(() -> new RuntimeException("Risque introuvable : " + codeRisque));
+        List<PonderationActionsResponse.ActionPoids> actions = actionRepository.findByCodeRisque(codeRisque).stream()
+                .filter(a -> a.getStatut() != StatutAction.ANNULEE)
+                .sorted(java.util.Comparator.comparing(Action::getCode))
+                .map(a -> new PonderationActionsResponse.ActionPoids(a.getCode(), String.join(" ; ", a.getLibelles()), a.getPoids()))
+                .toList();
+        return new PonderationActionsResponse(risque.getModePoidsActions(), actions);
     }
 
         private static List<String> normaliser(List<String> libelles) {
@@ -235,7 +375,7 @@ public class ActionServiceImpl implements ActionService {
         return valeur == null || valeur.isBlank() ? null : valeur.trim();
     }
 
-    private ActionResponse toResponse(Action action) {
+    private ActionResponse toResponse(Action action, java.util.Map<String, Risque> risques, java.util.Map<String, Long> nombres) {
 
         ActionResponse response = new ActionResponse(
                 action.getCode(),
@@ -252,7 +392,39 @@ public class ActionServiceImpl implements ActionService {
 
         return response
                 .setCoutEstimatif(action.getCoutEstimatif())
+                .setSourceFinancement(action.getSourceFinancement())
+                .setLigneBudgetaire(action.getLigneBudgetaire())
                 .setInscritPta(action.getInscritPta())
-                .setIncidenceFinanciere(action.isIncidenceFinanciere());
+                .setIncidenceFinanciere(action.isIncidenceFinanciere())
+                .setCodeBudget(action.getCodeBudget())
+                .setModePoidsActions(mode(action, risques))
+                .setPoids(action.getPoids())
+                .setPoidsEffectif(poidsEffectif(action, mode(action, risques), nombres))
+                .setTauxPrevuT1(action.getTauxPrevuT1())
+                .setTauxPrevuT2(action.getTauxPrevuT2())
+                .setTauxPrevuT3(action.getTauxPrevuT3())
+                .setTauxPrevuT4(action.getTauxPrevuT4())
+                .setModeExecution(action.getModeExecution())
+                .setValeurPrevue(action.getValeurPrevue())
+                .setValeurRealisee(action.getValeurRealisee())
+                .setPpg(action.getPpg())
+                .setEtatPerformance(action.getEtatPerformance())
+                .setLibelleEtatPerformance(action.getEtatPerformance() != null ? action.getEtatPerformance().getLibelle() : null)
+                .setCommentaireEcart(action.getCommentaireEcart());
+    }
+
+    private static ModeCalculMaitrise mode(Action action, java.util.Map<String, Risque> risques) {
+        Risque r = action.getCodeRisque() != null ? risques.get(action.getCodeRisque()) : null;
+        return r != null ? r.getModePoidsActions() : ModeCalculMaitrise.LINEAIRE;
+    }
+
+    /** Poids saisi en mode pondéré ; 100 / n (n actions non annulées du risque) en mode linéaire */
+    public static Double poidsEffectif(Action action, ModeCalculMaitrise mode, java.util.Map<String, Long> nombres) {
+        if (action.getStatut() == StatutAction.ANNULEE) return null;
+        if (mode == ModeCalculMaitrise.PONDERE) {
+            return action.getPoids() != null ? action.getPoids().doubleValue() : null;
+        }
+        long n = action.getCodeRisque() != null ? nombres.getOrDefault(action.getCodeRisque(), 1L) : 1L;
+        return Math.round(10000.0 / Math.max(n, 1)) / 100.0;
     }
 }

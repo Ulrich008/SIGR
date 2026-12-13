@@ -7,6 +7,7 @@ import com.example.SIGR.entity.TypeElementCircuit;
 import com.example.SIGR.entity.Agent;
 import com.example.SIGR.entity.EtapeValidation;
 import com.example.SIGR.entity.Evaluation;
+import com.example.SIGR.entity.Frequence;
 import com.example.SIGR.entity.ModeCalculMaitrise;
 import com.example.SIGR.entity.Risque;
 import com.example.SIGR.entity.StatutRisque;
@@ -23,6 +24,14 @@ import java.util.stream.Collectors;
 
 @Service
 public class EvaluationServiceImpl implements EvaluationService {
+
+    /** Fréquences proposées pour l'opération évaluée */
+    private static final java.util.Set<Frequence> FREQUENCES_AUTORISEES = java.util.EnumSet.of(
+            Frequence.MENSUELLE,
+            Frequence.TRIMESTRIELLE,
+            Frequence.SEMESTRIELLE,
+            Frequence.ANNUELLE
+    );
 
     private final EvaluationRepository evaluationRepository;
     private final RisqueRepository risqueRepository;
@@ -363,6 +372,18 @@ public class EvaluationServiceImpl implements EvaluationService {
                 request.getBonnesPratiques()
         );
 
+        // ================= FREQUENCE DE L'OPERATION =================
+        if (request.getFrequence() != null
+                && !FREQUENCES_AUTORISEES.contains(request.getFrequence())) {
+            throw new IllegalArgumentException(
+                    "Fréquence invalide : choisissez mensuelle, trimestrielle, semestrielle ou annuelle"
+            );
+        }
+
+        evaluation.setFrequence(
+                request.getFrequence()
+        );
+
         evaluation.setRecommandation(
                 request.getRecommandation()
         );
@@ -635,6 +656,7 @@ public class EvaluationServiceImpl implements EvaluationService {
                 e.getEvaluePar() != null
                         ? e.getEvaluePar().getNom()
                         : null
-        ).withValidation(e.getValidation());
+        ).withValidation(e.getValidation())
+                .withFrequence(e.getFrequence());
     }
 }

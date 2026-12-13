@@ -13,6 +13,9 @@ public interface ActionService {
 
     List<ActionResponse> getAll();
 
+    /** Pondération actuelle des actions d'un risque (formulaire d'action) */
+    com.example.SIGR.dto.response.PonderationActionsResponse ponderation(String codeRisque);
+
     ActionResponse update(String id, ActionRequest request);
 
     void delete(String id);

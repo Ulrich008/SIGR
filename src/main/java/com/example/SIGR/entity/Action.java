@@ -60,6 +60,18 @@ public class Action extends Auditable {
     @Column(name = "cout_estimatif", precision = 18, scale = 2)
     private java.math.BigDecimal coutEstimatif;
 
+    /** Code budgétaire de l'action (colonne « Code budgétaire » du PTA) */
+    @Column(name = "code_budget", length = 100)
+    private String codeBudget;
+
+    /** Rubrique « Coût » (INStaD n° 6) : origine des fonds (budget national, PTF...) */
+    @Column(name = "source_financement", length = 255)
+    private String sourceFinancement;
+
+    /** Rubrique « Coût » (INStaD n° 6) : imputation budgétaire */
+    @Column(name = "ligne_budgetaire", length = 255)
+    private String ligneBudgetaire;
+
     /**
      * Indique si le budget de l'action a été inscrit au Plan de Travail
      * Annuel (PTA). Tant qu'une action à incidence financière n'est pas
@@ -67,6 +79,41 @@ public class Action extends Auditable {
      */
     @Column(name = "inscrit_pta")
     private Boolean inscritPta = false;
+
+    // ===================== PROGRAMMATION PTA =====================
+
+    /**
+     * Poids de l'action (en %) parmi les actions du même risque, en mode
+     * PONDERE (voir Risque.modePoidsActions) : la somme des poids des
+     * actions du risque vaut 100. Nul en mode LINEAIRE (poids = 100 / n).
+     */
+    @Column(name = "poids")
+    private Integer poids;
+
+    /** Taux d'exécution prévus (en %) pour chaque trimestre ; leur somme ne dépasse pas 100 */
+    @Column(name = "taux_prevu_t1")
+    private Integer tauxPrevuT1;
+
+    @Column(name = "taux_prevu_t2")
+    private Integer tauxPrevuT2;
+
+    @Column(name = "taux_prevu_t3")
+    private Integer tauxPrevuT3;
+
+    @Column(name = "taux_prevu_t4")
+    private Integer tauxPrevuT4;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "mode_execution", length = 20)
+    private ModeExecution modeExecution;
+
+    /** Valeur réalisée (en %), saisie selon l'avancement de l'action */
+    @Column(name = "valeur_realisee")
+    private Integer valeurRealisee;
+
+    /** Explication des écarts entre le prévu et le réalisé (colonne du PTA) */
+    @Column(name = "commentaire_ecart", length = 1000)
+    private String commentaireEcart;
 
     /**
      * RELATION :
@@ -209,6 +256,24 @@ public class Action extends Auditable {
         return this;
     }
 
+    public String getSourceFinancement() {
+        return sourceFinancement;
+    }
+
+    public Action setSourceFinancement(String sourceFinancement) {
+        this.sourceFinancement = sourceFinancement;
+        return this;
+    }
+
+    public String getLigneBudgetaire() {
+        return ligneBudgetaire;
+    }
+
+    public Action setLigneBudgetaire(String ligneBudgetaire) {
+        this.ligneBudgetaire = ligneBudgetaire;
+        return this;
+    }
+
     public Boolean getInscritPta() {
         return Boolean.TRUE.equals(inscritPta);
     }
@@ -222,5 +287,56 @@ public class Action extends Auditable {
     @Transient
     public boolean isIncidenceFinanciere() {
         return coutEstimatif != null && coutEstimatif.signum() > 0;
+    }
+
+    // ===================== PROGRAMMATION PTA =====================
+
+    public String getCodeBudget() { return codeBudget; }
+    public Action setCodeBudget(String codeBudget) { this.codeBudget = codeBudget; return this; }
+
+    public Integer getPoids() { return poids; }
+    public Action setPoids(Integer poids) { this.poids = poids; return this; }
+    public Integer getTauxPrevuT1() { return tauxPrevuT1; }
+    public Action setTauxPrevuT1(Integer v) { this.tauxPrevuT1 = v; return this; }
+    public Integer getTauxPrevuT2() { return tauxPrevuT2; }
+    public Action setTauxPrevuT2(Integer v) { this.tauxPrevuT2 = v; return this; }
+    public Integer getTauxPrevuT3() { return tauxPrevuT3; }
+    public Action setTauxPrevuT3(Integer v) { this.tauxPrevuT3 = v; return this; }
+    public Integer getTauxPrevuT4() { return tauxPrevuT4; }
+    public Action setTauxPrevuT4(Integer v) { this.tauxPrevuT4 = v; return this; }
+    public ModeExecution getModeExecution() { return modeExecution; }
+    public Action setModeExecution(ModeExecution v) { this.modeExecution = v; return this; }
+    public Integer getValeurRealisee() { return valeurRealisee; }
+    public Action setValeurRealisee(Integer v) { this.valeurRealisee = v; return this; }
+    public String getCommentaireEcart() { return commentaireEcart; }
+    public Action setCommentaireEcart(String v) { this.commentaireEcart = v; return this; }
+
+    /** Valeur physique prévue : somme des taux prévus des quatre trimestres */
+    public int getValeurPrevue() {
+        return java.util.stream.Stream.of(tauxPrevuT1, tauxPrevuT2, tauxPrevuT3, tauxPrevuT4)
+                .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).sum();
+    }
+
+    /**
+     * Performance Physique Globale : valeur réalisée / valeur physique
+     * prévue, arrondie au centième et plafonnée à 1 (objectif atteint).
+     * Nulle tant qu'aucun taux n'est prévu. Une valeur réalisée non saisie
+     * compte pour 0.
+     */
+    public Double getPpg() {
+        int prevue = getValeurPrevue();
+        if (prevue <= 0) return null;
+        int realisee = valeurRealisee != null ? valeurRealisee : 0;
+        return Math.min(1.0, Math.round(realisee * 100.0 / prevue) / 100.0);
+    }
+
+    /** Atteint (PPG = 1), sinon non atteint si la date de fin est passée, sinon en cours */
+    public EtatPerformance getEtatPerformance() {
+        Double ppg = getPpg();
+        if (ppg == null) return null;
+        if (ppg >= 1) return EtatPerformance.ATTEINT;
+        return dateFin != null && dateFin.isBefore(LocalDate.now())
+                ? EtatPerformance.NON_ATTEINT
+                : EtatPerformance.EN_COURS;
     }
 }

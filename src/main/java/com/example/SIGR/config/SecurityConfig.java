@@ -171,6 +171,15 @@ public class SecurityConfig {
                                 "/api/plans-audit/enums/**"
                         ).permitAll()
 
+                        // ================= PAGE D'ERREUR =================
+                        // Sans cela, une adresse inexistante (404) ou une erreur
+                        // serveur est renvoyée vers /error, protégée, et le client
+                        // reçoit un 401 « Non autorisé » trompeur.
+
+                        .requestMatchers(
+                                "/error"
+                        ).permitAll()
+
                         // ================= OPTIONS =================
 
                         .requestMatchers(

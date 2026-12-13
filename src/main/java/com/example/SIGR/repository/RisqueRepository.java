@@ -11,6 +11,8 @@ public interface RisqueRepository extends JpaRepository<Risque, String> {
 
     Optional<Risque> findByCode(String code);
 
+    java.util.List<Risque> findByCodeIn(java.util.Collection<String> codes);
+
     boolean existsByLibelleIgnoreCase(String libelle);
 
     boolean existsByLibelleIgnoreCaseAndCodeNot(String libelle, String code);

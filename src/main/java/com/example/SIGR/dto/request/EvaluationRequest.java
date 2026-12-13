@@ -1,5 +1,6 @@
 package com.example.SIGR.dto.request;
 
+import com.example.SIGR.entity.Frequence;
 import jakarta.validation.constraints.*;
 
 import java.time.LocalDate;
@@ -77,7 +78,22 @@ public class EvaluationRequest {
     @NotNull(message = "La date de fin est obligatoire")
     private LocalDate dateFin;
 
+    // ================= FREQUENCE =================
+
+    /** Mensuelle, trimestrielle, semestrielle ou annuelle */
+    @NotNull(message = "La fréquence de l'opération est obligatoire")
+    private Frequence frequence;
+
     // ================= GETTERS / SETTERS =================
+
+    public Frequence getFrequence() {
+        return frequence;
+    }
+
+    public EvaluationRequest setFrequence(Frequence frequence) {
+        this.frequence = frequence;
+        return this;
+    }
 
     public Integer getImpactInherent() {
         return impactInherent;

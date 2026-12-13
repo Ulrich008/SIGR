@@ -284,6 +284,17 @@ public class EvaluationResponse {
     }
 
     public com.example.SIGR.entity.EtapeValidation getEtapeValidation() { return etapeValidation; }
+
+    // ================= FREQUENCE DE L'OPERATION =================
+
+    private com.example.SIGR.entity.Frequence frequence;
+
+    public EvaluationResponse withFrequence(com.example.SIGR.entity.Frequence frequence) {
+        this.frequence = frequence;
+        return this;
+    }
+
+    public com.example.SIGR.entity.Frequence getFrequence() { return frequence; }
     public com.example.SIGR.entity.AvisRisque getAvisValidation() { return avisValidation; }
     public String getMotifValidation() { return motifValidation; }
     public String getEmetteurAvis() { return emetteurAvis; }
