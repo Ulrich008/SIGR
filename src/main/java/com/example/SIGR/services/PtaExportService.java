@@ -76,6 +76,7 @@ public class PtaExportService {
                 l.add(new Ligne(Genre.OBJECTIF, ligneVide("", "Objectif intermédiaire / Finalité : " + vide(p.finalite())), null));
                 for (PtaResponse.Risque r : p.risques()) {
                     String[] v = ligneVide(r.numero(), "Intitulé du risque : " + r.libelle());
+                    if (r.niveau() != null) v[2] = "Niveau : " + r.niveau();
                     v[4] = r.modePoidsActions() != null && r.modePoidsActions().name().equals("PONDERE") ? "Pondéré" : "Linéaire";
                     if (!r.poidsValides()) {
                         v[13] = "Poids à revoir : somme " + nombre(r.sommePoids()) + " % (doit être 100 %, chaque action pondérée)";

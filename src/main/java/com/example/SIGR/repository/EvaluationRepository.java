@@ -17,6 +17,14 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
     /** Dernière évaluation d'un risque (API externe SIGCRAI) */
     Optional<Evaluation> findFirstByRisqueOrderByCreatedAtDesc(com.example.SIGR.entity.Risque risque);
 
+    /** Dernière évaluation (la plus récente) de chacun des risques donnés */
+    @Query("""
+        SELECT e FROM Evaluation e
+        WHERE e.risque.code IN :codes
+          AND e.createdAt = (SELECT MAX(e2.createdAt) FROM Evaluation e2 WHERE e2.risque = e.risque)
+        """)
+    List<Evaluation> findDernieresParCodesRisques(@Param("codes") java.util.Collection<String> codes);
+
     boolean existsByCode(String code);
 
     boolean existsByRisque_Code(String codeRisque);

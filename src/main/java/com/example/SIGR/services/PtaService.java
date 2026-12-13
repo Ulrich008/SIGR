@@ -25,6 +25,11 @@ import java.util.stream.Collectors;
  * Une action figure au PTA d'une année si sa période d'exécution touche
  * cette année ; les actions annulées n'y figurent pas.
  *
+ * Seuls les risques élevés (rang de priorité 3) et moyens (rang 2) d'après
+ * leur dernière évaluation y figurent, les élevés en premier ; les risques
+ * acceptables (rang 1) et ceux non encore évalués sont écartés pour le
+ * moment. Le filtrage est automatique : aucun choix n'est demandé.
+ *
  * Tous les profils peuvent générer un PTA, sur leur périmètre : tous les
  * ministères pour le super admin, son ministère pour les autres, sa seule
  * UA pour un correspondant risque.
@@ -37,17 +42,23 @@ public class PtaService {
     private final RisqueRepository risqueRepository;
     private final ActionRepository actionRepository;
     private final IndicateurPerformanceRepository indicateurRepository;
+    private final EvaluationRepository evaluationRepository;
+
+    /** Rangs de priorité retenus au PTA : 3 = élevé / critique, 2 = moyen */
+    private static final Set<Integer> RANGS_PTA = Set.of(3, 2);
 
     public PtaService(MinistereRepository ministereRepository,
                       UniteAdministrativeRepository uniteRepository,
                       RisqueRepository risqueRepository,
                       ActionRepository actionRepository,
-                      IndicateurPerformanceRepository indicateurRepository) {
+                      IndicateurPerformanceRepository indicateurRepository,
+                      EvaluationRepository evaluationRepository) {
         this.ministereRepository = ministereRepository;
         this.uniteRepository = uniteRepository;
         this.risqueRepository = risqueRepository;
         this.actionRepository = actionRepository;
         this.indicateurRepository = indicateurRepository;
+        this.evaluationRepository = evaluationRepository;
     }
 
     // ================= PÉRIMÈTRE =================
@@ -100,7 +111,18 @@ public class PtaService {
                 .filter(r -> r.getProcessus() != null && r.getProcessus().getUnite() != null)
                 .filter(r -> uniteRetenue == null || r.getProcessus().getUnite().getCode().equals(uniteRetenue))
                 .toList();
-        Map<String, Risque> risqueParCode = risques.stream().collect(Collectors.toMap(Risque::getCode, r -> r, (a, b) -> a));
+
+        // Niveau de chaque risque : rang de priorité de sa dernière évaluation
+        Map<String, Integer> rangs = new HashMap<>();
+        if (!risques.isEmpty()) {
+            evaluationRepository.findDernieresParCodesRisques(risques.stream().map(Risque::getCode).toList())
+                    .forEach(e -> { if (e.getRangPriorite() != null) rangs.put(e.getRisque().getCode(), e.getRangPriorite()); });
+        }
+        // Élevés et moyens seulement ; acceptables et non évalués écartés
+        Map<String, Risque> risqueParCode = risques.stream()
+                .filter(r -> rangs.containsKey(r.getCode()) && RANGS_PTA.contains(rangs.get(r.getCode())))
+                .collect(Collectors.toMap(Risque::getCode, r -> r, (a, b) -> a));
+        int exclus = (int) risques.stream().map(Risque::getCode).distinct().count() - risqueParCode.size();
 
         List<Action> toutes = risqueParCode.isEmpty() ? List.of() : actionRepository.findByCodeRisqueIn(risqueParCode.keySet());
         List<Action> actives = toutes.stream().filter(a -> a.getStatut() != StatutAction.ANNULEE).toList();
@@ -111,6 +133,11 @@ public class PtaService {
                 .filter(a -> (a.getDateDebut() == null || !a.getDateDebut().isAfter(finAnnee))
                         && (a.getDateFin() == null || !a.getDateFin().isBefore(debutAnnee)))
                 .toList();
+
+        // Risques élevés d'abord, puis moyens
+        Comparator<Risque> parNiveau = Comparator
+                .comparing((Risque r) -> rangs.getOrDefault(r.getCode(), 0), Comparator.reverseOrder())
+                .thenComparing(Risque::getCode);
 
         Map<String, List<String>> indicateurs = duPta.isEmpty() ? Map.of()
                 : indicateurRepository.findByAction_CodeIn(duPta.stream().map(Action::getCode).toList()).stream()
@@ -127,7 +154,8 @@ public class PtaService {
             Risque r = risqueParCode.get(a.getCodeRisque());
             Processus p = r.getProcessus();
             arbre.computeIfAbsent(p.getUnite(), k -> new TreeMap<>(Comparator.comparing(Processus::getCode)))
-                    .computeIfAbsent(p, k -> new TreeMap<>(Comparator.comparing(Risque::getCode)))
+                    // Dans chaque processus : risques élevés d'abord, puis moyens
+                    .computeIfAbsent(p, k -> new TreeMap<>(parNiveau))
                     .computeIfAbsent(r, k -> new ArrayList<>())
                     .add(a);
         }
@@ -156,8 +184,9 @@ public class PtaService {
                         if (montant != null) total = total.add(montant);
                         lignes.add(ligne(a, mode, nombres, montant, indicateurs.getOrDefault(a.getCode(), List.of())));
                     }
+                    Integer niveau = rangs.get(r.getCode());
                     lignesRisques.add(new PtaResponse.Risque(p.getCode() + "." + (++rang), r.getCode(), trim(r.getLibelle()),
-                            mode, somme, mode != ModeCalculMaitrise.PONDERE || (toutesPonderees && Math.abs(somme - 100) < 0.01), lignes));
+                            niveau, PtaResponse.libelleNiveau(niveau), mode, somme, mode != ModeCalculMaitrise.PONDERE || (toutesPonderees && Math.abs(somme - 100) < 0.01), lignes));
                 }
                 processus.add(new PtaResponse.Processus(p.getCode(), trim(p.getLibelle()), trim(p.getFinalite()), lignesRisques));
             }
@@ -165,7 +194,7 @@ public class PtaService {
         }
 
         return new PtaResponse(annee, ministere.getCode(), ministere.getSigle(), ministere.getNom(), uniteRetenue,
-                unites, total.stripTrailingZeros(), duPta.size());
+                unites, total.stripTrailingZeros(), duPta.size(), exclus);
     }
 
     private PtaResponse.Action ligne(Action a, ModeCalculMaitrise mode, Map<String, Long> nombres,

@@ -21,8 +21,16 @@ public record PtaResponse(
         List<Unite> unites,
         /** Total des montants programmés, en milliers de FCFA */
         BigDecimal montantTotal,
-        int nombreActions
+        int nombreActions,
+        /** Risques du périmètre écartés : acceptables (faibles) ou non encore évalués */
+        int nombreRisquesExclus
 ) {
+    /** Niveau du risque d'après sa dernière évaluation (rang de priorité) */
+    public static String libelleNiveau(Integer rang) {
+        if (rang == null) return null;
+        return rang >= 3 ? "Élevé" : rang == 2 ? "Moyen" : "Acceptable";
+    }
+
     public record Unite(String code, String libelle, List<Processus> processus) {
     }
 
@@ -34,6 +42,9 @@ public record PtaResponse(
             String numero,
             String code,
             String libelle,
+            /** 3 = élevé, 2 = moyen (dernière évaluation) */
+            Integer rangPriorite,
+            String niveau,
             ModeCalculMaitrise modePoidsActions,
             /** Somme des poids des actions non annulées du risque */
             Double sommePoids,
