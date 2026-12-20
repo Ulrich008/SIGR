@@ -162,6 +162,24 @@ public class EvaluationServiceImpl implements EvaluationService {
                 .collect(Collectors.toList());
     }
 
+    // ================= PAR RISQUE =================
+    /**
+     * Historique des évaluations d'un risque, de la plus récente à la plus
+     * ancienne (date de fin, à défaut date de début, puis code).
+     */
+    @Override
+    public List<EvaluationResponse> getByRisque(String codeRisque) {
+        java.util.Comparator<Evaluation> parDate = java.util.Comparator.comparing(
+                (Evaluation e) -> e.getDateFin() != null ? e.getDateFin() : e.getDateDebut(),
+                java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()));
+        return evaluationRepository.findByRisque_Code(codeRisque)
+                .stream()
+                .sorted(parDate.thenComparing(Evaluation::getCode,
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())).reversed())
+                .map(this::toResponse)
+                .collect(Collectors.toList());
+    }
+
     // ================= UPDATE =================
     @Override
     public EvaluationResponse update(

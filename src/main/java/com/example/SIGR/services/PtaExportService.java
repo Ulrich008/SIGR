@@ -32,7 +32,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Mise en forme du PTA selon le canevas : mêmes colonnes, mêmes couleurs
+ * Mise en forme du PTAR selon le canevas : mêmes colonnes, mêmes couleurs
  * de lignes (UA saumon, processus vert, risque gris), en Excel et en PDF.
  */
 @Service
@@ -111,7 +111,7 @@ public class PtaExportService {
 
     public byte[] excel(PtaResponse pta) {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Sheet sheet = wb.createSheet("PTA " + pta.annee());
+            Sheet sheet = wb.createSheet("PTAR " + pta.annee());
             int[] largeurs = {16, 52, 14, 22, 9, 9, 9, 9, 9, 22, 28, 16, 12, 28};
             for (int i = 0; i < NB; i++) sheet.setColumnWidth(i, largeurs[i] * 256);
 
@@ -193,7 +193,7 @@ public class PtaExportService {
             wb.write(out);
             return out.toByteArray();
         } catch (IOException e) {
-            throw new RuntimeException("Génération du PTA (Excel) impossible.", e);
+            throw new RuntimeException("Génération du PTAR (Excel) impossible.", e);
         }
     }
 
@@ -273,7 +273,7 @@ public class PtaExportService {
             doc.close();
             return out.toByteArray();
         } catch (IOException | DocumentException e) {
-            throw new RuntimeException("Génération du PTA (PDF) impossible.", e);
+            throw new RuntimeException("Génération du PTAR (PDF) impossible.", e);
         }
     }
 

@@ -89,7 +89,7 @@ public class Risque extends Auditable {
     private String poidsBonnesPratiques;
 
     /**
-     * Pondération des actions de mitigation du risque (PTA) : LINEAIRE,
+     * Pondération des actions de mitigation du risque (PTAR) : LINEAIRE,
      * chaque action pèse 100 / n % ; PONDERE, chaque action a son poids
      * (Action.poids) et la somme vaut 100 %. Nul = LINEAIRE.
      */

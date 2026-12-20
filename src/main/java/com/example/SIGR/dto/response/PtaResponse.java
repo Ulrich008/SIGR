@@ -38,7 +38,7 @@ public record PtaResponse(
     }
 
     public record Risque(
-            /** Numéro dans le PTA : code du processus + rang du risque (ex. P_DGB001.1) */
+            /** Numéro dans le PTAR : code du processus + rang du risque (ex. P_DGB001.1) */
             String numero,
             String code,
             String libelle,

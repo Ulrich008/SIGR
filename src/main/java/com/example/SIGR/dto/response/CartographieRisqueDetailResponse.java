@@ -96,8 +96,11 @@ public class CartographieRisqueDetailResponse {
             String evaluePar,
 
             String codeCategorie,
-            String libelleCategorie
+            String libelleCategorie,
+
+            com.example.SIGR.entity.StrategieRisque strategieRisque
     ) {
+        this.strategieRisque = strategieRisque;
         this.codeCategorie = codeCategorie;
         this.libelleCategorie = libelleCategorie;
         this.codeRisque = codeRisque;
@@ -176,6 +179,11 @@ public class CartographieRisqueDetailResponse {
     public Integer getScoreResiduel() { return scoreResiduel; }
 
     public String getLibellePriorite() { return libellePriorite; }
+
+    /** Stratégie de traitement retenue pour le risque (colonne S de la cartographie) */
+    private com.example.SIGR.entity.StrategieRisque strategieRisque;
+
+    public com.example.SIGR.entity.StrategieRisque getStrategieRisque() { return strategieRisque; }
 
     public String getControleExistants() { return controleExistants; }
 

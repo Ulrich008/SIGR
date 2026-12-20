@@ -502,7 +502,7 @@ public class NotificationServiceImpl implements NotificationService {
 
     /**
      * IGF 1.5 — une action à incidence financière (coût estimatif > 0) dont
-     * le budget n'est pas encore inscrit au PTA déclenche une alerte, tant
+     * le budget n'est pas encore inscrit au PTAR déclenche une alerte, tant
      * que l'action n'est ni terminée ni annulée.
      */
     private void detecterActionFinanciereHorsPta(Action action, List<Notification> creees) {
@@ -513,9 +513,9 @@ public class NotificationServiceImpl implements NotificationService {
         creerPourActionEtProfils(
                 action,
                 TypeNotification.ACTION_FINANCIERE_HORS_PTA,
-                "Action à incidence financière non inscrite au PTA",
+                "Action à incidence financière non inscrite au PTAR",
                 "L'action '" + libelleAction(action) + "' (" + action.getCode() + ") a un coût estimatif de "
-                        + action.getCoutEstimatif().toPlainString() + " FCFA qui n'est pas encore inscrit au PTA.",
+                        + action.getCoutEstimatif().toPlainString() + " FCFA qui n'est pas encore inscrit au PTAR.",
                 SeveriteAlerte.HAUTE,
                 creees
         );

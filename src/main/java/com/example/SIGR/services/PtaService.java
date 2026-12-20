@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
  * poids, taux prévus par trimestre, UA responsable, indicateurs, PPG,
  * mode d'exécution et commentaires sur les écarts.
  *
- * Une action figure au PTA d'une année si sa période d'exécution touche
+ * Une action figure au PTAR d'une année si sa période d'exécution touche
  * cette année ; les actions annulées n'y figurent pas.
  *
  * Seuls les risques élevés (rang de priorité 3) et moyens (rang 2) d'après
@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
  * acceptables (rang 1) et ceux non encore évalués sont écartés pour le
  * moment. Le filtrage est automatique : aucun choix n'est demandé.
  *
- * Tous les profils peuvent générer un PTA, sur leur périmètre : tous les
+ * Tous les profils peuvent générer un PTAR, sur leur périmètre : tous les
  * ministères pour le super admin, son ministère pour les autres, sa seule
  * UA pour un correspondant risque.
  */
@@ -44,7 +44,7 @@ public class PtaService {
     private final IndicateurPerformanceRepository indicateurRepository;
     private final EvaluationRepository evaluationRepository;
 
-    /** Rangs de priorité retenus au PTA : 3 = élevé / critique, 2 = moyen */
+    /** Rangs de priorité retenus au PTAR : 3 = élevé / critique, 2 = moyen */
     private static final Set<Integer> RANGS_PTA = Set.of(3, 2);
 
     public PtaService(MinistereRepository ministereRepository,
@@ -128,7 +128,7 @@ public class PtaService {
         List<Action> actives = toutes.stream().filter(a -> a.getStatut() != StatutAction.ANNULEE).toList();
         Map<String, Long> nombres = actives.stream().collect(Collectors.groupingBy(Action::getCodeRisque, Collectors.counting()));
 
-        // Actions du PTA : période d'exécution touchant l'année
+        // Actions du PTAR : période d'exécution touchant l'année
         List<Action> duPta = actives.stream()
                 .filter(a -> (a.getDateDebut() == null || !a.getDateDebut().isAfter(finAnnee))
                         && (a.getDateFin() == null || !a.getDateFin().isBefore(debutAnnee)))
@@ -229,11 +229,11 @@ public class PtaService {
     private static void verifierPerimetre(String codeMinistere, String codeUnite) {
         if (SecurityUtils.isSuperAdmin()) return;
         if (!codeMinistere.equals(SecurityUtils.getCurrentMinistereCode())) {
-            throw new AccessDeniedException("Vous ne pouvez générer que le PTA de votre ministère.");
+            throw new AccessDeniedException("Vous ne pouvez générer que le PTAR de votre ministère.");
         }
         if (SecurityUtils.hasAuthority("CORRESPONDANT_RISQUE") && codeUnite != null
                 && !codeUnite.equals(SecurityUtils.getCurrentCodeUnite())) {
-            throw new AccessDeniedException("Vous ne pouvez générer que le PTA de votre unité administrative.");
+            throw new AccessDeniedException("Vous ne pouvez générer que le PTAR de votre unité administrative.");
         }
     }
 

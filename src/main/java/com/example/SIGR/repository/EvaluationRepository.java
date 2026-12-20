@@ -77,7 +77,9 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
         ag.nom,
 
         cat.code,
-        cat.libelle
+        cat.libelle,
+
+        r.strategieRisque
 
     )
     FROM Evaluation e
@@ -88,7 +90,9 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
     LEFT JOIN r.categorie cat
     WHERE (:annee IS NULL OR YEAR(r.dateIdentification) = :annee)
     AND r.definitif = true
-    AND e.createdAt = (SELECT MAX(e2.createdAt) FROM Evaluation e2 WHERE e2.risque = r)
+    AND (e.createdAt = (SELECT MAX(e2.createdAt) FROM Evaluation e2 WHERE e2.risque = r)
+         OR (e.createdAt IS NULL AND NOT EXISTS
+             (SELECT 1 FROM Evaluation e3 WHERE e3.risque = r AND e3.createdAt IS NOT NULL)))
     ORDER BY
         ((e.impactInherent - e.protection) * (e.probabiliteInherente - e.prevention)) DESC,
         (e.impactInherent * e.probabiliteInherente) DESC,
@@ -142,7 +146,9 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
         ag.nom,
 
         cat.code,
-        cat.libelle
+        cat.libelle,
+
+        r.strategieRisque
 
     )
     FROM Evaluation e
@@ -154,7 +160,9 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
     WHERE ua.code = :codeUnite
     AND (:annee IS NULL OR YEAR(r.dateIdentification) = :annee)
     AND r.definitif = true
-    AND e.createdAt = (SELECT MAX(e2.createdAt) FROM Evaluation e2 WHERE e2.risque = r)
+    AND (e.createdAt = (SELECT MAX(e2.createdAt) FROM Evaluation e2 WHERE e2.risque = r)
+         OR (e.createdAt IS NULL AND NOT EXISTS
+             (SELECT 1 FROM Evaluation e3 WHERE e3.risque = r AND e3.createdAt IS NOT NULL)))
     ORDER BY
         ((e.impactInherent - e.protection) * (e.probabiliteInherente - e.prevention)) DESC,
         (e.impactInherent * e.probabiliteInherente) DESC,
@@ -177,4 +185,7 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
         WHERE r.cartographie.id = :idCartographie
     """)
     List<Evaluation> findByCartographie(@Param("idCartographie") String idCartographie);
+
+    /** Évaluations d'un risque (requête dérivée : les filtres ministère / UA s'appliquent) */
+    List<Evaluation> findByRisque_Code(String codeRisque);
 }

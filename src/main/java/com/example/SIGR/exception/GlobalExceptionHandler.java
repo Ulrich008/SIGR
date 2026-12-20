@@ -68,6 +68,16 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(response, HttpStatus.CONFLICT);
     }
 
+    /** NPI déjà utilisé dans un autre ministère : le frontend demande cumul ou fin d'affectation */
+    @ExceptionHandler(NpiExistantException.class)
+    public ResponseEntity<Map<String, Object>> handleNpiExistant(NpiExistantException ex) {
+        Map<String, Object> response = new HashMap<>();
+        response.put("code", "NPI_EXISTANT");
+        response.put("message", ex.getMessage());
+        response.put("affectations", ex.getAffectations());
+        return new ResponseEntity<>(response, HttpStatus.CONFLICT);
+    }
+
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<Map<String, String>> handleRuntimeException(RuntimeException ex) {
         Map<String, String> response = new HashMap<>();

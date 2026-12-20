@@ -34,7 +34,7 @@ public class ActionResponse {
     private Boolean inscritPta;
     private boolean incidenceFinanciere;
 
-    // ================= PROGRAMMATION PTA =================
+    // ================= PROGRAMMATION PTAR =================
     private com.example.SIGR.entity.ModeCalculMaitrise modePoidsActions;
     private String codeBudget;
 

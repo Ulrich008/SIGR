@@ -1,5 +1,7 @@
 package com.example.SIGR.services;
 
+import com.example.SIGR.entity.StrategieRisque;
+
 import com.example.SIGR.dto.request.CartographieRisquesRequest;
 import com.example.SIGR.dto.response.CartographieRisqueDetailResponse;
 import com.example.SIGR.dto.response.CartographieRisquesResponse;
@@ -160,18 +162,78 @@ public class CartographieRisquesServiceImpl implements CartographieRisquesServic
 
     @Override
     public byte[] generateExcel(Integer annee) {
-        List<CartographieRisqueDetailResponse> data =
-                evaluationRepository.findCartographieRisquesDetail(annee);
+        List<CartographieRisqueDetailResponse> data = uneLigneParRisque(
+                evaluationRepository.findCartographieRisquesDetail(annee));
+        verifierNonVide(data, annee, null);
 
         return generateExcelParUnite(data);
     }
 
     @Override
     public byte[] generateExcelByUnite(String codeUnite, Integer annee) {
-        List<CartographieRisqueDetailResponse> data =
-                evaluationRepository.findCartographieRisquesDetailByUnite(codeUnite, annee);
+        List<CartographieRisqueDetailResponse> data = uneLigneParRisque(
+                evaluationRepository.findCartographieRisquesDetailByUnite(codeUnite, annee));
+        verifierNonVide(data, annee, codeUnite);
 
         return generateExcelFromData(data);
+    }
+
+    /**
+     * Une seule ligne par risque : si plusieurs évaluations restent ex æquo
+     * (anciennes lignes sans date de création), on garde la plus récente
+     * par date de fin, puis date de début. L'ordre de tri est conservé.
+     */
+    private List<CartographieRisqueDetailResponse> uneLigneParRisque(List<CartographieRisqueDetailResponse> lignes) {
+        java.util.Comparator<java.time.LocalDate> dates = java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder());
+        java.util.Map<String, CartographieRisqueDetailResponse> parRisque = new java.util.LinkedHashMap<>();
+        for (CartographieRisqueDetailResponse l : lignes) {
+            parRisque.merge(l.getCodeRisque(), l, (deja, autre) -> {
+                int c = dates.compare(autre.getDateFin(), deja.getDateFin());
+                if (c == 0) c = dates.compare(autre.getDateDebut(), deja.getDateDebut());
+                return c > 0 ? autre : deja;
+            });
+        }
+        return new java.util.ArrayList<>(parRisque.values());
+    }
+
+    /** Fichier vide = message clair plutôt qu'un classeur sans aucune ligne */
+    private void verifierNonVide(List<CartographieRisqueDetailResponse> data, Integer annee, String codeUnite) {
+        if (data.isEmpty()) {
+            throw new RuntimeException("Aucun risque de la cartographie définitive (validé par le CMMR et évalué)"
+                    + (codeUnite != null ? " pour l'unité " + codeUnite : "")
+                    + (annee != null ? " identifié en " + annee : "") + ".");
+        }
+    }
+
+    /**
+     * Le modèle Excel contient une liste déroulante « Typologie » liée à un
+     * classeur externe ([1]!Typologie[...]) : POI ne sait pas la relire lors
+     * de la copie de la feuille (une feuille par UA), ce qui faisait échouer
+     * toute cartographie globale de plus d'une UA. Ce lien externe est de
+     * toute façon inutilisable hors du poste d'origine : on le retire.
+     */
+    private void retirerListesExternes(Workbook workbook) {
+        java.util.Set<String> nomsExternes = new java.util.HashSet<>();
+        for (org.apache.poi.ss.usermodel.Name n : new java.util.ArrayList<>(workbook.getAllNames())) {
+            String f = n.getRefersToFormula();
+            if (f != null && f.contains("[")) {
+                nomsExternes.add(n.getNameName());
+                workbook.removeName(n);
+            }
+        }
+        if (!(workbook instanceof XSSFWorkbook xwb)) return;
+        for (int i = 0; i < xwb.getNumberOfSheets(); i++) {
+            var ct = xwb.getSheetAt(i).getCTWorksheet();
+            if (!ct.isSetDataValidations()) continue;
+            var dvs = ct.getDataValidations();
+            for (int j = dvs.sizeOfDataValidationArray() - 1; j >= 0; j--) {
+                String f1 = dvs.getDataValidationArray(j).getFormula1();
+                if (f1 != null && (f1.contains("[") || nomsExternes.contains(f1.trim()))) {
+                    dvs.removeDataValidation(j);
+                }
+            }
+            dvs.setCount(dvs.sizeOfDataValidationArray());
+        }
     }
 
     private byte[] generateExcelFromData(List<CartographieRisqueDetailResponse> data) {
@@ -182,6 +244,7 @@ public class CartographieRisquesServiceImpl implements CartographieRisquesServic
                 Workbook workbook = new XSSFWorkbook(templateStream);
                 ByteArrayOutputStream out = new ByteArrayOutputStream()
         ) {
+            retirerListesExternes(workbook);
             populerFeuille(workbook, workbook.getSheetAt(0), data);
 
             workbook.write(out);
@@ -205,6 +268,7 @@ public class CartographieRisquesServiceImpl implements CartographieRisquesServic
                 Workbook workbook = new XSSFWorkbook(templateStream);
                 ByteArrayOutputStream out = new ByteArrayOutputStream()
         ) {
+            retirerListesExternes(workbook);
             java.util.Map<String, List<CartographieRisqueDetailResponse>> parUnite = data.stream()
                     .collect(Collectors.groupingBy(
                             r -> r.getUniteAdministrative() != null ? r.getUniteAdministrative() : "Non renseigné",
@@ -354,13 +418,15 @@ public class CartographieRisquesServiceImpl implements CartographieRisquesServic
                     // COL R (17) — Score Résiduel = PxI
                     setCellNumericWithColor(row, 17, r.getScoreResiduel(),          bodyStyle, greenStyle, yellowStyle, redStyle);
                     // COL S (18) — Stratégie de traitement du risque
-                    setCell(row, 18, value(r.getStatutRisque()),           bodyStyle);
+                    setCell(row, 18, libelleStrategie(r),                  bodyStyle);
                     // COL T (19) — Déjà Survenu Oui/Non
                     setCell(row, 19, value(r.getDejaSurvenu()) != null && value(r.getDejaSurvenu()).equalsIgnoreCase("true") ? "Oui" : "Non", bodyStyle);
                     // COL U (20) — Rang de priorité Échelle 1 à 3
                     setCellWithPriorityColor(row, 20, value(r.getLibellePriorite()),           bodyStyle, greenStyle, yellowStyle, redStyle);
                     // COL V (21) — Actions de maîtrise (Recommandations)
-                    setCell(row, 21, actionsMaitrise[i],         bodyStyle);
+                    // sans action rattachée : la recommandation de l'évaluation
+                    setCell(row, 21, actionsMaitrise[i].isEmpty() && actionsMaitrise.length == 1
+                            ? value(r.getRecommandation()) : actionsMaitrise[i], bodyStyle);
                     // COL W (22) — Début
                     setCell(row, 22, value(r.getDateDebut()),              bodyStyle);
                     // COL X (23) — Fin
@@ -599,10 +665,30 @@ public class CartographieRisquesServiceImpl implements CartographieRisquesServic
         }
     }
 
+    /**
+     * Colonne S : stratégie retenue pour le risque, sinon celle que donne le
+     * score résiduel (mêmes seuils que l'évaluation). Libellé court, tel que
+     * dans la liste du modèle : Tolérer, Traiter, Transférer, Terminer.
+     */
+    private String libelleStrategie(CartographieRisqueDetailResponse r) {
+        StrategieRisque s = r.getStrategieRisque();
+        if (s == null && r.getScoreResiduel() != null) {
+            int score = r.getScoreResiduel();
+            s = score <= 7 ? StrategieRisque.TOLERER
+                    : score <= 14 ? StrategieRisque.TRAITER
+                    : score <= 25 ? StrategieRisque.TRANSFERER : StrategieRisque.TERMINER;
+        }
+        if (s == null) return "";
+        String label = s.getLabel();
+        int p = label.indexOf(" (");
+        return p > 0 ? label.substring(0, p) : label;
+    }
+
     private String value(Object obj) {
         if (obj == null) return "";
         if (obj instanceof java.time.LocalDate) {
-            return obj.toString(); // format ISO : 2026-01-01
+            return ((java.time.LocalDate) obj)
+                    .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         }
         if (obj instanceof java.time.LocalDateTime) {
             return ((java.time.LocalDateTime) obj)

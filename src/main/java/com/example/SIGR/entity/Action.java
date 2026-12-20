@@ -60,7 +60,7 @@ public class Action extends Auditable {
     @Column(name = "cout_estimatif", precision = 18, scale = 2)
     private java.math.BigDecimal coutEstimatif;
 
-    /** Code budgétaire de l'action (colonne « Code budgétaire » du PTA) */
+    /** Code budgétaire de l'action (colonne « Code budgétaire » du PTAR) */
     @Column(name = "code_budget", length = 100)
     private String codeBudget;
 
@@ -74,13 +74,13 @@ public class Action extends Auditable {
 
     /**
      * Indique si le budget de l'action a été inscrit au Plan de Travail
-     * Annuel (PTA). Tant qu'une action à incidence financière n'est pas
-     * inscrite au PTA, une alerte est levée (IGF 1.5).
+     * Annuel (PTAR). Tant qu'une action à incidence financière n'est pas
+     * inscrite au PTAR, une alerte est levée (IGF 1.5).
      */
     @Column(name = "inscrit_pta")
     private Boolean inscritPta = false;
 
-    // ===================== PROGRAMMATION PTA =====================
+    // ===================== PROGRAMMATION PTAR =====================
 
     /**
      * Poids de l'action (en %) parmi les actions du même risque, en mode
@@ -111,7 +111,7 @@ public class Action extends Auditable {
     @Column(name = "valeur_realisee")
     private Integer valeurRealisee;
 
-    /** Explication des écarts entre le prévu et le réalisé (colonne du PTA) */
+    /** Explication des écarts entre le prévu et le réalisé (colonne du PTAR) */
     @Column(name = "commentaire_ecart", length = 1000)
     private String commentaireEcart;
 
@@ -289,7 +289,7 @@ public class Action extends Auditable {
         return coutEstimatif != null && coutEstimatif.signum() > 0;
     }
 
-    // ===================== PROGRAMMATION PTA =====================
+    // ===================== PROGRAMMATION PTAR =====================
 
     public String getCodeBudget() { return codeBudget; }
     public Action setCodeBudget(String codeBudget) { this.codeBudget = codeBudget; return this; }

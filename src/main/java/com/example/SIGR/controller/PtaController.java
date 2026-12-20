@@ -22,7 +22,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/pta")
-@Tag(name = "PTA risques", description = "Plan de Travail Annuel relatif aux risques")
+@Tag(name = "PTAR risques", description = "Plan de Travail Annuel relatif aux risques")
 public class PtaController {
 
     private final PtaService service;
@@ -35,14 +35,14 @@ public class PtaController {
 
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/perimetre")
-    @Operation(summary = "Ministères et UA pour lesquels l'utilisateur peut générer un PTA")
+    @Operation(summary = "Ministères et UA pour lesquels l'utilisateur peut générer un PTAR")
     public List<PtaPerimetreResponse> perimetre() {
         return service.perimetre();
     }
 
     @PreAuthorize("isAuthenticated()")
     @GetMapping
-    @Operation(summary = "Aperçu du PTA d'un ministère (et d'une UA) pour une année")
+    @Operation(summary = "Aperçu du PTAR d'un ministère (et d'une UA) pour une année")
     public PtaResponse apercu(@RequestParam String codeMinistere,
                               @RequestParam(required = false) String codeUnite,
                               @RequestParam(required = false) Integer annee) {
@@ -51,7 +51,7 @@ public class PtaController {
 
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/excel")
-    @Operation(summary = "Générer le PTA en Excel")
+    @Operation(summary = "Générer le PTAR en Excel")
     public ResponseEntity<byte[]> excel(@RequestParam String codeMinistere,
                                         @RequestParam(required = false) String codeUnite,
                                         @RequestParam(required = false) Integer annee) {
@@ -62,7 +62,7 @@ public class PtaController {
 
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/pdf")
-    @Operation(summary = "Générer le PTA en PDF")
+    @Operation(summary = "Générer le PTAR en PDF")
     public ResponseEntity<byte[]> pdf(@RequestParam String codeMinistere,
                                       @RequestParam(required = false) String codeUnite,
                                       @RequestParam(required = false) Integer annee) {
@@ -73,7 +73,7 @@ public class PtaController {
     private static String nom(PtaResponse pta, String extension) {
         String perimetre = (pta.sigleMinistere() != null && !pta.sigleMinistere().isBlank() ? pta.sigleMinistere() : pta.codeMinistere())
                 + (pta.codeUnite() != null ? "_" + pta.codeUnite() : "");
-        return ("PTA_Risques_" + perimetre + "_" + pta.annee() + "." + extension).replaceAll("[^A-Za-z0-9._-]", "_");
+        return ("PTAR_" + perimetre + "_" + pta.annee() + "." + extension).replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
     private static ResponseEntity<byte[]> fichier(byte[] contenu, String nom, MediaType type) {

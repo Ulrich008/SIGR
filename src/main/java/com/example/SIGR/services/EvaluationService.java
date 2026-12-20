@@ -15,6 +15,9 @@ public interface EvaluationService {
             ;
     List<EvaluationResponse> getAll();
 
+    /** Évaluations d'un risque, la plus récente en premier */
+    List<EvaluationResponse> getByRisque(String codeRisque);
+
     EvaluationResponse update(String id, EvaluationRequest request);
 
 

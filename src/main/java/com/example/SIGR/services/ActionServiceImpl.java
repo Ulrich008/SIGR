@@ -182,7 +182,7 @@ public class ActionServiceImpl implements ActionService {
 
         // IGF 2.3 : seule la planification (libellé, délais, coût,
         // responsable, plan...) est soumise au circuit ; le suivi
-        // d'exécution (statut, inscription au PTA) reste toujours possible.
+        // d'exécution (statut, inscription au PTAR) reste toujours possible.
         if (planificationModifiee(action, request, plan, responsable)) {
             planMitigationService.preparerModificationPlanification(action.getPlanMitigation());
             if (plan != null && (action.getPlanMitigation() == null || !action.getPlanMitigation().getCode().equals(plan.getCode()))) {
@@ -240,7 +240,7 @@ public class ActionServiceImpl implements ActionService {
     // ================= MAPPER =================
 /**
      * Vrai si la requête change la planification de l'action (et non
-     * seulement son suivi d'exécution : statut, inscription au PTA).
+     * seulement son suivi d'exécution : statut, inscription au PTAR).
      */
     private boolean planificationModifiee(Action action, ActionRequest request,
                                           PlanMitigation plan, Agent responsable) {
@@ -264,7 +264,7 @@ public class ActionServiceImpl implements ActionService {
                         plan == null ? null : plan.getCode())
                 || action.getResponsable() == null
                 || !action.getResponsable().getMatricule().equals(responsable.getMatricule())
-                // Programmation PTA (le suivi : valeur réalisée, commentaire, n'en fait pas partie)
+                // Programmation PTAR (le suivi : valeur réalisée, commentaire, n'en fait pas partie)
                 || !java.util.Objects.equals(action.getTauxPrevuT1(), request.getTauxPrevuT1())
                 || !java.util.Objects.equals(action.getTauxPrevuT2(), request.getTauxPrevuT2())
                 || !java.util.Objects.equals(action.getTauxPrevuT3(), request.getTauxPrevuT3())
@@ -274,7 +274,7 @@ public class ActionServiceImpl implements ActionService {
                     && !java.util.Objects.equals(action.getPoids(), request.getPoids()));
     }
 
-    // ================= PROGRAMMATION PTA =================
+    // ================= PROGRAMMATION PTAR =================
 
     /** Les taux prévus des quatre trimestres ne dépassent pas 100 % au total */
     private static void validerTauxPrevus(ActionRequest r) {

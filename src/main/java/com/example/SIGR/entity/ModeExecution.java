@@ -1,6 +1,6 @@
 package com.example.SIGR.entity;
 
-/** Mode d'exécution d'une action de mitigation (colonne du PTA) */
+/** Mode d'exécution d'une action de mitigation (colonne du PTAR) */
 public enum ModeExecution {
     /** L'exécution est faite par l'UA elle-même */
     DIRECT("Direct"),

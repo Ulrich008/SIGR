@@ -119,7 +119,7 @@ public class ImportDonneesService {
                 new Colonne("Matricule du responsable", true, "Agent rattaché à une unité", "AGT002"),
                 new Colonne("Statut", false, "EN_COURS (défaut), TERMINEE, EN_RETARD, ANNULEE", "EN_COURS"),
                 new Colonne("Coût estimatif (FCFA)", false, "Nombre", "5000000"),
-                new Colonne("Inscrit au PTA", false, "OUI ou NON", "NON")
+                new Colonne("Inscrit au PTAR", false, "OUI ou NON", "NON")
         ));
         List<Colonne> recommandations = List.of(
                 new Colonne("Référence", false, "Numéro de la recommandation dans le rapport", "R-12"),
@@ -495,6 +495,8 @@ public class ImportDonneesService {
         for (int c = 0; c < colonnes.size(); c++) {
             String attendu = normaliser(colonnes.get(c).nom());
             String recu = c < entete.length && entete[c] != null ? normaliser(entete[c].replace("*", "")) : "";
+            // Modèles téléchargés avant le renommage PTA -> PTAR : toujours acceptés
+            if (recu.equals(normaliser("Inscrit au PTA"))) recu = normaliser("Inscrit au PTAR");
             if (!recu.equals(attendu)) {
                 throw new RuntimeException("Le fichier ne correspond pas au modèle « " + type.libelle + " » : colonne "
                         + (c + 1) + " attendue « " + colonnes.get(c).nom() + " », trouvée « "

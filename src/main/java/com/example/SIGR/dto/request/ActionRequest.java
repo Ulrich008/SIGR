@@ -41,7 +41,7 @@ public class ActionRequest {
     @jakarta.validation.constraints.PositiveOrZero(message = "Le coût estimatif ne peut pas être négatif")
     private java.math.BigDecimal coutEstimatif;
 
-    /** Code budgétaire de l'action (PTA) */
+    /** Code budgétaire de l'action (PTAR) */
     @jakarta.validation.constraints.Size(max = 100, message = "Le code budget ne doit pas dépasser 100 caractères")
     private String codeBudget;
 
@@ -60,10 +60,10 @@ public class ActionRequest {
     public String getLigneBudgetaire() { return ligneBudgetaire; }
     public ActionRequest setLigneBudgetaire(String v) { this.ligneBudgetaire = v; return this; }
 
-    /** Budget inscrit au PTA (IGF 1.5) */
+    /** Budget inscrit au PTAR (IGF 1.5) */
     private Boolean inscritPta;
 
-    // ================= PROGRAMMATION PTA =================
+    // ================= PROGRAMMATION PTAR =================
 
     /** Pondération des actions du risque : LINEAIRE (défaut) ou PONDERE */
     private com.example.SIGR.entity.ModeCalculMaitrise modePoidsActions;

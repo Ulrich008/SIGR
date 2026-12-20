@@ -133,6 +133,24 @@ public class EvaluationController {
         );
     }
 
+    // ================= PAR RISQUE =================
+
+    /**
+     * Tous les profils : historique des évaluations d'un risque,
+     * la plus récente en premier (lecture seule).
+     */
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/risque/{codeRisque}")
+    @Operation(
+            summary = "Évaluations d'un risque",
+            description = "Retourne les évaluations d'un risque, de la plus récente à la plus ancienne"
+    )
+    public ResponseEntity<List<EvaluationResponse>> getByRisque(
+            @Parameter(description = "Code du risque") @PathVariable String codeRisque
+    ) {
+        return ResponseEntity.ok(evaluationService.getByRisque(codeRisque));
+    }
+
     // ================= GET BY CODE =================
 
     /**

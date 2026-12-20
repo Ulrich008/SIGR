@@ -48,6 +48,69 @@ public interface AgentRepository extends JpaRepository<Agent, String> {
     boolean existsByNpi(String npi);
 
     /**
+     * Un autre agent utilise-t-il déjà ce NPI ? Tous ministères confondus
+     * (requête native : le filtre Hibernate par ministère ne s'applique pas),
+     * espaces ignorés. matriculeExclu = l'agent modifié ('' à la création).
+     */
+    @Query(value = "SELECT COUNT(*) > 0 FROM agent a " +
+            "WHERE upper(replace(a.numeronpi_agent, ' ', '')) = upper(replace(:npi, ' ', '')) " +
+            "AND a.matricule_agent <> :matriculeExclu", nativeQuery = true)
+    boolean existsNpiAutreAgent(@Param("npi") String npi,
+                                @Param("matriculeExclu") String matriculeExclu);
+
+    /**
+     * Un autre agent porte-t-il déjà ces nom + prénoms ? Comparaison insensible
+     * à la casse, aux accents et aux espaces superflus, tous ministères confondus (requête
+     * native : le filtre Hibernate par ministère ne s'applique pas).
+     * matriculeExclu = l'agent en cours de modification ('' à la création).
+     */
+    @Query(value = "SELECT COUNT(*) > 0 FROM agent a " +
+            "WHERE translate(lower(regexp_replace(trim(a.nom_agent), '\\s+', ' ', 'g')), 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿ', 'aaaaaaceeeeiiiinooooouuuuyy') = translate(lower(regexp_replace(trim(:nom), '\\s+', ' ', 'g')), 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿ', 'aaaaaaceeeeiiiinooooouuuuyy') " +
+            "AND translate(lower(regexp_replace(trim(a.prenoms_agent), '\\s+', ' ', 'g')), 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿ', 'aaaaaaceeeeiiiinooooouuuuyy') = translate(lower(regexp_replace(trim(:prenoms), '\\s+', ' ', 'g')), 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿ', 'aaaaaaceeeeiiiinooooouuuuyy') " +
+            "AND a.matricule_agent <> :matriculeExclu " +
+            // même NPI = même personne (cumul / changement de ministère) : pas un homonyme
+            "AND upper(replace(coalesce(a.numeronpi_agent, ''), ' ', '')) <> upper(replace(:npi, ' ', ''))", nativeQuery = true)
+    boolean existsHomonyme(@Param("nom") String nom,
+                           @Param("prenoms") String prenoms,
+                           @Param("matriculeExclu") String matriculeExclu,
+                           @Param("npi") String npi);
+
+    /**
+     * Comptes non révoqués portant ce NPI, tous ministères confondus :
+     * [matricule, code ministère, nom ministère, code unité, libellé unité, NPI].
+     */
+    @Query(value = "SELECT a.matricule_agent, m.code_ministere, m.nom_ministere, ua.code_unite, ua.libelle_unite, a.numeronpi_agent " +
+            "FROM agent a " +
+            "LEFT JOIN ministere m ON m.code_ministere = a.code_ministere " +
+            "LEFT JOIN unite_administrative ua ON ua.id_unite = a.id_unite " +
+            "WHERE upper(replace(a.numeronpi_agent, ' ', '')) = upper(replace(:npi, ' ', '')) " +
+            "AND coalesce(a.revoque, false) = false", nativeQuery = true)
+    List<Object[]> findAffectationsActivesParNpi(@Param("npi") String npi);
+
+    /**
+     * Comptes non révoqués portant ces nom + prénoms (casse, accents et espaces
+     * ignorés), tous ministères confondus — mêmes colonnes que ci-dessus.
+     */
+    @Query(value = "SELECT a.matricule_agent, m.code_ministere, m.nom_ministere, ua.code_unite, ua.libelle_unite, a.numeronpi_agent " +
+            "FROM agent a " +
+            "LEFT JOIN ministere m ON m.code_ministere = a.code_ministere " +
+            "LEFT JOIN unite_administrative ua ON ua.id_unite = a.id_unite " +
+            "WHERE translate(lower(regexp_replace(trim(a.nom_agent), '\\s+', ' ', 'g')), 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿ', 'aaaaaaceeeeiiiinooooouuuuyy') = translate(lower(regexp_replace(trim(:nom), '\\s+', ' ', 'g')), 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿ', 'aaaaaaceeeeiiiinooooouuuuyy') " +
+            "AND translate(lower(regexp_replace(trim(a.prenoms_agent), '\\s+', ' ', 'g')), 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿ', 'aaaaaaceeeeiiiinooooouuuuyy') = translate(lower(regexp_replace(trim(:prenoms), '\\s+', ' ', 'g')), 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿ', 'aaaaaaceeeeiiiinooooouuuuyy') " +
+            "AND coalesce(a.revoque, false) = false", nativeQuery = true)
+    List<Object[]> findAffectationsActivesParNomPrenoms(@Param("nom") String nom, @Param("prenoms") String prenoms);
+
+    /**
+     * Fin d'affectation : révocation d'un compte, en SQL natif car il peut
+     * appartenir à un autre ministère que celui de l'utilisateur connecté.
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @Query(value = "UPDATE agent SET enabled_agent = false, revoque = true, date_statut = now(), " +
+            "motif_statut = :motif WHERE matricule_agent = :matricule", nativeQuery = true)
+    int revoquerSansFiltre(@Param("matricule") String matricule, @Param("motif") String motif);
+
+    /**
      * Recherche un agent par son NPI
      */
     Optional<Agent> findByNpi(String npi);

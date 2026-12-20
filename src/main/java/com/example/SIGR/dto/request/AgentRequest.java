@@ -225,4 +225,19 @@ public class AgentRequest {
         this.email = email;
         return this;
     }
+
+    /**
+     * Réponse de l'utilisateur quand le NPI existe déjà dans un autre ministère :
+     * CUMULER (garder les deux affectations) ou METTRE_FIN (révoquer l'ancienne).
+     * Vide à la première tentative.
+     */
+    private String choixNpiExistant;
+
+    public String getChoixNpiExistant() {
+        return choixNpiExistant;
+    }
+
+    public void setChoixNpiExistant(String choixNpiExistant) {
+        this.choixNpiExistant = choixNpiExistant;
+    }
 }

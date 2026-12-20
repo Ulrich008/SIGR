@@ -1,5 +1,7 @@
 package com.example.SIGR.services;
 
+import com.example.SIGR.exception.NpiExistantException;
+
 import com.example.SIGR.entity.TypeEvenementSecurite;
 
 import com.example.SIGR.dto.request.AgentRequest;
@@ -64,6 +66,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -103,6 +106,7 @@ public class AgentServiceImpl implements AgentService {
     }
 
     @Override
+    @Transactional
     public AgentResponse create(AgentRequest request) {
 
         // ================= PASSWORD =================
@@ -112,18 +116,6 @@ public class AgentServiceImpl implements AgentService {
 
             throw new RuntimeException(
                     "Le mot de passe est obligatoire"
-            );
-        }
-
-        // ================= NPI =================
-
-        if (request.getNpi() != null
-                && !request.getNpi().isBlank()
-                && agentRepository.existsByNpi(request.getNpi())) {
-
-            throw new RuntimeException(
-                    "Un agent avec ce NPI existe déjà : "
-                            + request.getNpi()
             );
         }
 
@@ -178,6 +170,13 @@ public class AgentServiceImpl implements AgentService {
                     );
         }
 
+        // ================= PERSONNE DÉJÀ CONNUE (NPI ou nom + prénoms) =================
+        // Même ministère : refus. Autre ministère : l'utilisateur choisit de
+        // cumuler (deux affectations, deux UA différentes) ou de mettre fin
+        // à l'ancienne affectation avant la création.
+
+        List<String> comptesAFermer = traiterPersonneExistante(request, ministere, unite);
+
         // ================= GENERATION MATRICULE =================
 
         String matricule = genererMatricule(profil, unite, ministere);
@@ -217,6 +216,13 @@ public class AgentServiceImpl implements AgentService {
 
         journal.enregistrer(TypeEvenementSecurite.COMPTE_CREE, saved.getMatricule(),
                 "Compte créé : " + habilitations(saved));
+
+        for (String ancien : comptesAFermer) {
+            String motif = "Fin d'affectation : agent affecté au ministère "
+                    + (ministere != null ? ministere.getNom() : "") + " (nouveau matricule " + saved.getMatricule() + ")";
+            agentRepository.revoquerSansFiltre(ancien, motif);
+            journal.enregistrer(TypeEvenementSecurite.COMPTE_REVOQUE, ancien, motif);
+        }
 
         return toResponse(saved);
     }
@@ -602,6 +608,109 @@ public class AgentServiceImpl implements AgentService {
         }
     }
 
+    /**
+     * Personne déjà connue — même NPI OU mêmes nom + prénoms (casse, accents,
+     * espaces ignorés) — sur un compte non révoqué :
+     *  - dans le ministère cible → refus (l'agent y existe déjà) ;
+     *  - dans un autre ministère, sans choix → NpiExistantException (409) pour
+     *    que l'interface demande « cumuler » ou « mettre fin » ;
+     *  - CUMULER → autorisé si l'UA cible diffère de toutes les UA actuelles ;
+     *  - METTRE_FIN → renvoie les matricules à révoquer après la création.
+     */
+    private List<String> traiterPersonneExistante(AgentRequest request, Ministere ministere, UniteAdministrative unite) {
+        boolean npiFourni = request.getNpi() != null && !request.getNpi().isBlank();
+        boolean nomFourni = request.getNom() != null && !request.getNom().isBlank()
+                && request.getPrenoms() != null && !request.getPrenoms().isBlank();
+
+        // matricule -> [ligne, motif]
+        Map<String, Object[]> trouves = new java.util.LinkedHashMap<>();
+        if (npiFourni) {
+            for (Object[] l : agentRepository.findAffectationsActivesParNpi(request.getNpi())) {
+                trouves.put((String) l[0], new Object[]{l, "NPI"});
+            }
+        }
+        if (nomFourni) {
+            for (Object[] l : agentRepository.findAffectationsActivesParNomPrenoms(request.getNom(), request.getPrenoms())) {
+                trouves.merge((String) l[0], new Object[]{l, "NOM"},
+                        (deja, nouveau) -> new Object[]{deja[0], "NPI_ET_NOM"});
+            }
+        }
+        if (trouves.isEmpty()) return List.of();
+
+        String personne = (request.getNom() == null ? "" : request.getNom().trim()) + " "
+                + (request.getPrenoms() == null ? "" : request.getPrenoms().trim());
+        String codeMinistereCible = ministere != null ? ministere.getCode() : null;
+        List<Map<String, String>> affectations = new ArrayList<>();
+        for (Object[] t : trouves.values()) {
+            Object[] l = (Object[]) t[0];
+            String motif = (String) t[1];
+            String matricule = (String) l[0];
+            String codeMin = (String) l[1];
+            String nomMin = (String) l[2];
+            String npiExistant = (String) l[5];
+            if (java.util.Objects.equals(codeMin, codeMinistereCible)) {
+                String critere = "NOM".equals(motif)
+                        ? "Un agent nommé " + personne.trim()
+                        : "Cet agent (NPI " + request.getNpi() + ")";
+                throw new RuntimeException(critere + " existe déjà dans ce ministère"
+                        + (nomMin != null ? " (" + nomMin + ")" : "") + " sous le matricule " + matricule
+                        + (npiExistant != null && !"NPI".equals(motif) ? ", NPI " + npiExistant : "") + ".");
+            }
+            Map<String, String> a = new java.util.LinkedHashMap<>();
+            a.put("matricule", matricule);
+            a.put("codeMinistere", codeMin);
+            a.put("ministere", nomMin != null ? nomMin : codeMin);
+            a.put("codeUnite", (String) l[3]);
+            a.put("unite", (String) l[4]);
+            a.put("npi", npiExistant);
+            a.put("motif", motif);
+            affectations.add(a);
+        }
+
+        String choix = request.getChoixNpiExistant() == null ? "" : request.getChoixNpiExistant().trim().toUpperCase();
+        switch (choix) {
+            case "CUMULER" -> {
+                if (unite != null) {
+                    for (Map<String, String> a : affectations) {
+                        if (unite.getCode().equals(a.get("codeUnite"))) {
+                            throw new RuntimeException("Cumul impossible : l'agent est déjà affecté à l'unité "
+                                    + a.get("unite") + ". Choisissez une autre unité administrative.");
+                        }
+                    }
+                }
+                return List.of();
+            }
+            case "METTRE_FIN" -> {
+                return affectations.stream().map(a -> a.get("matricule")).toList();
+            }
+            default -> {
+                String ou = affectations.stream()
+                        .map(a -> a.get("ministere") + (a.get("unite") != null ? " — " + a.get("unite") : "")
+                                + " (matricule " + a.get("matricule") + ")")
+                        .collect(java.util.stream.Collectors.joining(" ; "));
+                boolean parNomSeulement = affectations.stream().allMatch(a -> "NOM".equals(a.get("motif")));
+                throw new NpiExistantException("Cette personne ("
+                        + (parNomSeulement ? personne.trim() : "NPI " + request.getNpi())
+                        + ") existe déjà : " + ou + ". Voulez-vous cumuler les affectations "
+                        + "ou mettre fin à l'ancienne avant de la créer ici ?", affectations);
+            }
+        }
+    }
+
+    /**
+     * Interdit deux agents portant les mêmes nom ET prénoms (casse, accents et espaces ignorés).
+     */
+    private void verifierHomonyme(String nom, String prenoms, String matriculeExclu, String npi) {
+        if (nom == null || nom.isBlank() || prenoms == null || prenoms.isBlank()) return;
+        if (agentRepository.existsHomonyme(nom, prenoms,
+                matriculeExclu == null ? "" : matriculeExclu, npi == null ? "" : npi)) {
+            throw new RuntimeException(
+                    "Un agent nommé " + nom.trim() + " " + prenoms.trim()
+                            + " existe déjà. Vérifiez qu'il ne s'agit pas de la même personne."
+            );
+        }
+    }
+
     @Override
     public AgentResponse update(String matricule, AgentRequest request) {
 
@@ -626,15 +735,17 @@ public class AgentServiceImpl implements AgentService {
         if (request.getNpi() != null
                 && !request.getNpi().isBlank()) {
 
-            boolean npiExiste = agentRepository
-                    .existsByNpi(request.getNpi());
+            // Seul un CHANGEMENT de NPI est contrôlé : un agent en cumul partage
+            // légitimement son NPI avec son compte de l'autre ministère.
+            boolean npiChange = agent.getNpi() == null
+                    || !agent.getNpi().replace(" ", "").equalsIgnoreCase(request.getNpi().replace(" ", ""));
 
-            if (npiExiste
-                    && !request.getNpi().equals(agent.getNpi())) {
+            if (npiChange && agentRepository.existsNpiAutreAgent(request.getNpi(), agent.getMatricule())) {
 
                 throw new RuntimeException(
-                        "Ce NPI est déjà utilisé : "
+                        "Ce NPI est déjà utilisé par un autre agent : "
                                 + request.getNpi()
+                                + ". Pour affecter cette personne à un autre ministère, passez par la création d'agent."
                 );
             }
 
@@ -654,6 +765,13 @@ public class AgentServiceImpl implements AgentService {
         }
 
         // ================= AUTRES CHAMPS =================
+
+        verifierHomonyme(
+                request.getNom() != null && !request.getNom().isBlank() ? request.getNom() : agent.getNom(),
+                request.getPrenoms() != null && !request.getPrenoms().isBlank() ? request.getPrenoms() : agent.getPrenoms(),
+                agent.getMatricule(),
+                request.getNpi() != null && !request.getNpi().isBlank() ? request.getNpi() : agent.getNpi()
+        );
 
         if (request.getNom() != null
                 && !request.getNom().isBlank()) {
