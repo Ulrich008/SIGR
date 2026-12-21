@@ -157,7 +157,7 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
     JOIN p.unite ua
     LEFT JOIN e.evaluePar ag
     LEFT JOIN r.categorie cat
-    WHERE ua.code = :codeUnite
+    WHERE ua.code IN :codesUnites
     AND (:annee IS NULL OR YEAR(r.dateIdentification) = :annee)
     AND r.definitif = true
     AND (e.createdAt = (SELECT MAX(e2.createdAt) FROM Evaluation e2 WHERE e2.risque = r)
@@ -169,8 +169,9 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, String> 
         r.code ASC
 """)
 
+    /** Cartographie définitive d'un ensemble d'UA (une UA et ses sous-unités) */
     List<CartographieRisqueDetailResponse> findCartographieRisquesDetailByUnite(
-            @Param("codeUnite") String codeUnite,
+            @Param("codesUnites") java.util.Collection<String> codesUnites,
             @Param("annee") Integer annee
     );
 

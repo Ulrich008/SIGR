@@ -170,12 +170,29 @@ public class CartographieRisquesServiceImpl implements CartographieRisquesServic
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public byte[] generateExcelByUnite(String codeUnite, Integer annee) {
+        // L'UA choisie et toutes ses sous-unités, à tous les niveaux
         List<CartographieRisqueDetailResponse> data = uneLigneParRisque(
-                evaluationRepository.findCartographieRisquesDetailByUnite(codeUnite, annee));
+                evaluationRepository.findCartographieRisquesDetailByUnite(codesUniteEtSousUnites(codeUnite), annee));
         verifierNonVide(data, annee, codeUnite);
 
         return generateExcelFromData(data);
+    }
+
+    /** Code de l'UA puis ceux de toutes ses sous-unités (parcours en profondeur, protégé des cycles) */
+    private java.util.Set<String> codesUniteEtSousUnites(String codeUnite) {
+        UniteAdministrative racine = uniteAdministrativeRepository.findByCode(codeUnite)
+                .orElseThrow(() -> new RuntimeException("Unité administrative introuvable : " + codeUnite));
+        java.util.Set<String> codes = new java.util.LinkedHashSet<>();
+        java.util.Deque<UniteAdministrative> pile = new java.util.ArrayDeque<>();
+        pile.push(racine);
+        while (!pile.isEmpty()) {
+            UniteAdministrative u = pile.pop();
+            if (!codes.add(u.getCode())) continue;
+            if (u.getEnfants() != null) u.getEnfants().forEach(pile::push);
+        }
+        return codes;
     }
 
     /**
@@ -200,7 +217,7 @@ public class CartographieRisquesServiceImpl implements CartographieRisquesServic
     private void verifierNonVide(List<CartographieRisqueDetailResponse> data, Integer annee, String codeUnite) {
         if (data.isEmpty()) {
             throw new RuntimeException("Aucun risque de la cartographie définitive (validé par le CMMR et évalué)"
-                    + (codeUnite != null ? " pour l'unité " + codeUnite : "")
+                    + (codeUnite != null ? " pour l'unité " + codeUnite + " et ses sous-unités" : "")
                     + (annee != null ? " identifié en " + annee : "") + ".");
         }
     }
