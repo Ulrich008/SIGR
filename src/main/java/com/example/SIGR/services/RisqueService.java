@@ -53,4 +53,11 @@ public interface RisqueService {
      * distinct du circuit de validation (avis/motif).
      */
     RisqueResponse enregistrerSuivi(String code, SuiviRecommandationRequest request);
+
+    /**
+     * Risques d'un bloc de validation globale : ceux qu'il a fait entrer
+     * dans la cartographie définitive s'il est validé, sinon ceux du
+     * ministère qui seront transmis. Triés par score résiduel décroissant.
+     */
+    List<RisqueResponse> getParBlocValidation(String codeBloc, String codeMinistere, boolean blocValide);
 }

@@ -193,6 +193,24 @@ public class RisqueServiceImpl implements RisqueService {
     }
 
     /**
+     * ================= RISQUES D'UN BLOC DE VALIDATION GLOBALE =================
+     */
+    @Override
+    public List<RisqueResponse> getParBlocValidation(String codeBloc, String codeMinistere, boolean blocValide) {
+        List<Risque> risques = blocValide
+                ? risqueRepository.findByCodeValidationGlobale(codeBloc)
+                : risqueRepository.findByProcessus_Unite_Ministere_Code(codeMinistere);
+        return risques.stream()
+                .map(this::toResponse)
+                .sorted(java.util.Comparator
+                        .comparing(RisqueResponse::getScoreResiduel,
+                                java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder()))
+                        .thenComparing(RisqueResponse::getCode,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .collect(Collectors.toList());
+    }
+
+    /**
      * ================= UPDATE =================
      */
     @Override

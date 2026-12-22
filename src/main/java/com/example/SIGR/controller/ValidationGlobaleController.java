@@ -2,7 +2,9 @@ package com.example.SIGR.controller;
 
 import com.example.SIGR.dto.request.AvisRisqueRequest;
 import com.example.SIGR.dto.request.ValidationGlobaleRequest;
+import com.example.SIGR.dto.response.RisqueResponse;
 import com.example.SIGR.dto.response.ValidationGlobaleResponse;
+import com.example.SIGR.services.RisqueService;
 import com.example.SIGR.services.ValidationGlobaleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,9 +26,20 @@ import java.util.List;
 public class ValidationGlobaleController {
 
     private final ValidationGlobaleService service;
+    private final RisqueService risqueService;
 
-    public ValidationGlobaleController(ValidationGlobaleService service) {
+    public ValidationGlobaleController(ValidationGlobaleService service, RisqueService risqueService) {
         this.service = service;
+        this.risqueService = risqueService;
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/{code}/risques")
+    @Operation(summary = "Risques d'un bloc : entrés en cartographie définitive (bloc validé) ou à transmettre (bloc en cours)")
+    public ResponseEntity<List<RisqueResponse>> risques(@PathVariable String code) {
+        ValidationGlobaleResponse bloc = service.obtenir(code);
+        boolean valide = bloc.etape == com.example.SIGR.entity.EtapeBloc.VALIDEE;
+        return ResponseEntity.ok(risqueService.getParBlocValidation(bloc.code, bloc.codeMinistere, valide));
     }
 
     @PreAuthorize("isAuthenticated()")

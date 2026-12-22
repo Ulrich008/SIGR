@@ -393,7 +393,8 @@ public class Risque extends Auditable {
     public Risque retirerDuDefinitif() {
         this.definitif = false;
         this.dateValidationDefinitive = null;
-        this.codeValidationGlobale = null;
+        // Le code du bloc est conservé : le détail du bloc peut ainsi
+        // signaler les risques sortis du définitif depuis sa validation.
         return this;
     }
 

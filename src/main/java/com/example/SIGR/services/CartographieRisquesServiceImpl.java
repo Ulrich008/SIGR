@@ -378,7 +378,12 @@ public class CartographieRisquesServiceImpl implements CartographieRisquesServic
             // ================= DATA (ligne 4 = index 3, après les 3 lignes de headers) =================
             int rowIndex = 3; // ✅ CORRECTION : était 2, doit être 3
 
+            // Le modèle contient des fusions résiduelles dans la zone de données
+            // (ex. Z8:Z10) : elles fusionneraient les cellules de risques différents.
+            retirerFusionsDonnees(sheet, rowIndex);
+
             for (CartographieRisqueDetailResponse r : data) {
+                int premiereLigne = rowIndex;
                 // Actions de maîtrise réellement rattachées au risque (et non le texte de recommandation de l'évaluation)
                 String[] actionsMaitrise = actionsMaitriseDuRisque(r.getCodeRisque());
 
@@ -460,6 +465,30 @@ public class CartographieRisquesServiceImpl implements CartographieRisquesServic
                     setCell(row, 28, planAudit != null ? value(planAudit.getEffetAuditIndicatif()) : "", bodyStyle);
                 }
 
+                // Plusieurs actions : le risque n'apparaît qu'une fois, ses colonnes
+                // sont fusionnées verticalement ; seule la colonne V (actions) reste
+                // sur des lignes distinctes.
+                fusionnerColonnesRisque(sheet, premiereLigne, rowIndex - 1);
+            }
+        }
+    }
+
+    /** Colonne V (index 21) : actions de maîtrise, une par ligne */
+    private static final int COLONNE_ACTIONS = 21;
+    private static final int DERNIERE_COLONNE = 28;
+
+    private void fusionnerColonnesRisque(Sheet sheet, int premiereLigne, int derniereLigne) {
+        if (derniereLigne <= premiereLigne) return;
+        for (int col = 0; col <= DERNIERE_COLONNE; col++) {
+            if (col == COLONNE_ACTIONS) continue;
+            sheet.addMergedRegionUnsafe(new CellRangeAddress(premiereLigne, derniereLigne, col, col));
+        }
+    }
+
+    private void retirerFusionsDonnees(Sheet sheet, int premiereLigneDonnees) {
+        for (int i = sheet.getNumMergedRegions() - 1; i >= 0; i--) {
+            if (sheet.getMergedRegion(i).getFirstRow() >= premiereLigneDonnees) {
+                sheet.removeMergedRegion(i);
             }
         }
     }

@@ -2,6 +2,7 @@ package com.example.SIGR.controller;
 
 import com.example.SIGR.dto.request.PlanMitigationRequest;
 import com.example.SIGR.dto.response.PlanMitigationResponse;
+import com.example.SIGR.services.PlanMitigationExportService;
 import com.example.SIGR.services.PlanMitigationService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -11,7 +12,10 @@ import io.swagger.v3.oas.annotations.media.ExampleObject;
 
 import jakarta.validation.Valid;
 
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -27,8 +31,10 @@ import java.util.List;
 public class PlanMitigationController {
 
     private final PlanMitigationService service;
+    private final PlanMitigationExportService exportService;
 
-    public PlanMitigationController(PlanMitigationService service) {
+    public PlanMitigationController(PlanMitigationService service, PlanMitigationExportService exportService) {
+        this.exportService = exportService;
         this.service = service;
     }
 
@@ -95,6 +101,35 @@ public class PlanMitigationController {
     }
 
     // ================= GET BY CODE =================
+    // ================= EXPORTS =================
+
+    /** Tous les profils : plan de mitigation au format PDF */
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/{code}/export/pdf")
+    @Operation(summary = "Exporter un plan de mitigation en PDF")
+    public ResponseEntity<byte[]> exportPdf(@PathVariable String code) {
+        return fichier(exportService.pdf(code), code, "pdf", MediaType.APPLICATION_PDF);
+    }
+
+    /** Tous les profils : plan de mitigation au format Excel */
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/{code}/export/excel")
+    @Operation(summary = "Exporter un plan de mitigation en Excel")
+    public ResponseEntity<byte[]> exportExcel(@PathVariable String code) {
+        return fichier(exportService.excel(code), code, "xlsx",
+                MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+    }
+
+    private static ResponseEntity<byte[]> fichier(byte[] contenu, String code, String extension, MediaType type) {
+        String nom = "Plan_mitigation_" + code.replaceAll("[^A-Za-z0-9_-]", "_") + "." + extension;
+        return ResponseEntity.ok()
+                .contentType(type)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(nom, java.nio.charset.StandardCharsets.UTF_8).build().toString())
+                .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, HttpHeaders.CONTENT_DISPOSITION)
+                .body(contenu);
+    }
+
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/{code}")
     @Operation(

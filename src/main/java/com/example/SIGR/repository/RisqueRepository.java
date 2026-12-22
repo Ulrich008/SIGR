@@ -24,6 +24,9 @@ public interface RisqueRepository extends JpaRepository<Risque, String> {
     /** IGF 2.3 : périmètre d'un ministère pour la consolidation du CCI */
     java.util.List<Risque> findByProcessus_Unite_Ministere_Code(String codeMinistere);
 
+    /** Risques entrés dans la cartographie définitive par un bloc de validation globale */
+    java.util.List<Risque> findByCodeValidationGlobale(String codeValidationGlobale);
+
     /** DGI : nombre de risques rattachés à une catégorie */
     long countByCategorie_Code(String codeCategorie);
 }
